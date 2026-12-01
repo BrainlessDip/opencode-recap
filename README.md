@@ -1,103 +1,158 @@
 <div align="center">
 
-# oc-wrapped
+# OC Recap
 
-**Your year in code, beautifully visualized.**
+**Your OpenCode year, decoded.**
 
-Generate a personalized "Spotify Wrapped"-style summary of your [OpenCode](https://opencode.ai) usage.
+A developer-focused CLI that turns your local [OpenCode](https://opencode.ai) activity into a detailed, personalized year-in-review.
 
+[![npm](https://img.shields.io/npm/v/oc-recap?label=npm)](https://www.npmjs.com/package/oc-recap)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Bun](https://img.shields.io/badge/Bun-%23000000.svg?logo=bun&logoColor=white)](https://bun.sh)
 
-<img src="./assets/images/demo-wrapped.png" alt="OpenCode Wrapped Example" width="600" />
+<img src="./assets/images/demo-recap.png" alt="OC Recap example card" width="600" />
 
 </div>
 
 ---
 
+## What it does
+
+OC Recap reads the session storage your OpenCode installation already keeps on disk, aggregates it the same way OpenCode's own statistics command does, and renders a shareable recap card. Nothing leaves your machine.
+
+It works on macOS, Linux, and Windows, and it detects where OpenCode stored its data instead of asking you.
+
+## Quick start
+
+Run it without installing anything:
+
+```bash
+npx oc-recap
+```
+
 ## Installation
 
-### Quick Start
-
-Run directly without installing:
-
 ```bash
-npx oc-wrapped # or bunx, or yarn/pnpm dlx
+npm install -g oc-recap   # or bun / yarn / pnpm
 ```
 
-### Global Install
+Then run it anywhere:
 
 ```bash
-npm install -g oc-wrapped # or bun/yarn/pnpm
+oc-recap
 ```
 
-Then run anywhere:
+## Usage
 
-```bash
-oc-wrapped
+```text
+$ oc-recap --help
+
+oc-recap v2.0.0
+
+Your OpenCode year, decoded.
+
+USAGE:
+  oc-recap [OPTIONS]
+
+OPTIONS:
+  --year <YYYY>    Generate a recap for a specific year (default: current year)
+  --debug          Show storage discovery details
+  --help, -h       Show this help message
+  --version, -v    Show version number
+
+EXAMPLES:
+  oc-recap              # Generate this year's recap
+  oc-recap --year 2025  # Generate the 2025 recap
 ```
 
-## Usage Options
+| Option          | Description                                |
+| --------------- | ------------------------------------------ |
+| `--year, -y`    | Generate a recap for a specific year       |
+| `--debug`       | Show storage discovery diagnostics         |
+| `--help, -h`    | Show the help message                      |
+| `--version, -v` | Show the version number                    |
 
-| Option          | Description                          |
-| --------------- | ------------------------------------ |
-| `--year, -y`    | Generate wrapped for a specific year |
-| `--debug`       | Show storage discovery diagnostics   |
-| `--help, -h`    | Show help message                    |
-| `--version, -v` | Show version number                  |
+After a run, the terminal shows a summary like this:
+
+```text
+Your 2025 in OpenCode
+Sessions:      412
+Subagents:     96
+Prompts:       3,184
+Steps:         11,907
+Total Tokens:  184.2M
+Input:         121.8M
+Output:        9.4M
+Reasoning:     2.1M
+Cache Read:    48.6M
+Cache Write:   2.3M
+Cached Input:  29.9%
+Projects:      23
+Active Days:   184
+Streak:        21 days
+Cost:          $142.08
+Most Active:   Oct 14, 2025
+```
+
+The exact numbers come from your own storage; the card is also saved as a PNG so you can share it.
 
 ## Features
 
-- Sessions, prompts, steps, tokens, projects, and streaks
+- Sessions, subagents, prompts, steps, tokens, projects, and streaks
 - GitHub-style activity heatmap
 - Top models and providers breakdown
-- Recorded cost from your own messages
-- Shareable PNG image
-- Inline image display (Ghostty, Kitty, iTerm2, WezTerm, Konsole)
-- Auto-copy to clipboard
+- Cost recorded in your own messages, never estimated
+- Shareable PNG card
+- Inline image display in supported terminals
+- Automatic clipboard copy
+- Optional share link for X (Twitter)
 
-## Terminal Support
+## Terminal support
 
-The wrapped image displays natively in terminals that support inline images:
+The card renders inline in terminals that implement an inline-image protocol:
 
-| Terminal                                   | Protocol       | Status                      |
-| ------------------------------------------ | -------------- | --------------------------- |
-| [Ghostty](https://ghostty.org)             | Kitty Graphics | ✅ Full support             |
-| [Kitty](https://sw.kovidgoyal.net/kitty/)  | Kitty Graphics | ✅ Full support             |
-| [WezTerm](https://wezfurlong.org/wezterm/) | Kitty + iTerm2 | ✅ Full support             |
-| [iTerm2](https://iterm2.com)               | iTerm2 Inline  | ✅ Full support             |
-| [Konsole](https://konsole.kde.org)         | Kitty Graphics | ✅ Full support             |
-| Other terminals                            | —              | ⚠️ Image saved to file only |
+| Terminal                                   | Protocol       | Support              |
+| ------------------------------------------ | -------------- | -------------------- |
+| [Ghostty](https://ghostty.org)             | Kitty Graphics | Full                 |
+| [Kitty](https://sw.kovidgoyal.net/kitty/)  | Kitty Graphics | Full                 |
+| [WezTerm](https://wezfurlong.org/wezterm/) | Kitty + iTerm2 | Full                 |
+| [iTerm2](https://iterm2.com)               | iTerm2 Inline  | Full                 |
+| [Konsole](https://konsole.kde.org)         | Kitty Graphics | Full                 |
+| Other terminals                            | —              | Image saved to a file |
 
 ## Output
 
-The tool generates:
+Each run produces:
 
-1. **Terminal Summary** — Quick stats overview in your terminal
-2. **PNG Image** — A beautiful, shareable wrapped card saved to your home directory
-3. **Clipboard** — Automatically copies the image to your clipboard
+1. **Terminal summary** — a quick stats overview.
+2. **PNG card** — saved as `oc-recap-<year>.png` when you confirm the prompt.
+3. **Clipboard copy** — the image is copied automatically when the platform allows it.
 
-## Data Sources
+## Supported OpenCode versions
 
-OpenCode Wrapped reads data from your local OpenCode installation. Nothing is sent anywhere; everything is processed locally.
+OC Recap reads both major storage generations:
 
-It supports both major OpenCode storage generations:
+- **OpenCode v2** — SQLite database (`session_v2`, `session_message` tables).
+- **OpenCode v1** — SQLite legacy tables (`session`, `message`) and/or the JSON tree under `storage/session`, `storage/message`, and `storage/project`.
 
-- **OpenCode v2** — SQLite database (`session_v2`, `session_message` tables)
-- **OpenCode v1** — SQLite legacy tables (`session`, `message`) and/or the JSON tree under `storage/session`, `storage/message`, and `storage/project`
+The readers are verified against the published OpenCode source (`v1.19.x` and `v2.x`) and against real local databases. See [docs/compatibility.md](docs/compatibility.md) for the exact table and column expectations.
 
-Upgraded installations often contain both formats. JSON stores and databases are merged and deduplicated by ID. Inside a database, the legacy `session`/`message` tables are read only when the v2 tables are absent, because the current OpenCode release ignores them after an upgrade.
+Upgraded installations often contain both formats. JSON stores and databases are merged and deduplicated by ID. Inside a database, the legacy `session` / `message` tables are read only when the v2 tables are absent, because current OpenCode releases ignore them after an upgrade.
+
+## Data sources
+
+Everything is read locally. No network calls are made to collect statistics, and nothing is uploaded.
 
 ### Automatic discovery
 
-OpenCode uses an XDG-style data directory on every operating system. The tool probes, in order:
+OpenCode uses an XDG-style data directory on every operating system. OC Recap probes, in order:
 
 1. `$XDG_DATA_HOME/opencode`
 2. `~/.local/share/opencode`
-3. Windows only: `%APPDATA%\opencode`, then `%LOCALAPPDATA%\opencode`
-4. macOS only: `~/Library/Application Support/opencode`
+3. Windows: `%APPDATA%\opencode`, then `%LOCALAPPDATA%\opencode`
+4. macOS: `~/Library/Application Support/opencode`
 
-Each candidate is checked for a valid storage format before it is used, so unrelated or empty directories are ignored. Missing and unreadable paths are reported instead of silently producing zero sessions. See [docs/compatibility.md](docs/compatibility.md) for the exact table and column expectations.
+Each candidate is validated against a recognized storage format before it is used, so unrelated or empty directories are ignored. Missing and unreadable paths are reported instead of silently producing zero sessions.
 
 Database files are discovered inside a data directory in this order:
 
@@ -106,10 +161,10 @@ Database files are discovered inside a data directory in this order:
 3. `opencode-next.db`
 4. `opencode-<channel>.db` (for example `opencode-beta.db`)
 
-Set `OPENCODE_DB` when you use a non-standard database location:
+Set `OPENCODE_DB` for a non-standard database location:
 
 ```bash
-OPENCODE_DB=/path/to/custom.db oc-wrapped
+OPENCODE_DB=/path/to/custom.db oc-recap
 ```
 
 `OPENCODE_DB` is authoritative. If it is set and does not point at a readable OpenCode database, the command fails with the path and the reason instead of falling back to another location; unset it to restore automatic discovery.
@@ -118,9 +173,27 @@ OPENCODE_DB=/path/to/custom.db oc-wrapped
 
 The totals follow OpenCode's own statistics command (v2.4.3). Only `user` and `assistant` messages are counted; v2 event rows (`system`, `synthetic`, `idle`, agent/model switches, compaction) are not messages. Prompts are root-session user messages; steps are assistant messages, including subagents. Tokens are the five recorded fields (input, output, reasoning, cache read, cache write). Cost is the cost recorded on those messages plus compaction usage events — never estimated from model prices. Messages copied into a fork before the fork existed are ignored.
 
-### Diagnostics
+The database is opened read-only and only `SELECT` queries run. No migration, vacuum, journal change, or write is issued against your data.
+
+## Debug mode
 
 Run with `--debug` to print the operating system, detected storage format and schema version, the OpenCode version recorded on sessions, the selected data directory and database, every path checked with its status, user/assistant message counts, and any warnings. Message contents are never printed.
+
+```text
+Storage diagnostics
+OS:            win32 x64
+Format:        sqlite-v2
+Schema:        12
+OpenCode:      2.4.3
+Data dir:      C:\Users\you\AppData\Local\opencode
+Database:      C:\Users\you\AppData\Local\opencode\opencode.db
+Legacy files:  none
+Sessions:      412
+Messages:      15,091 (3,184 user, 11,907 assistant)
+Projects:      23
+Ignored events:2,406
+Tokens from:   messages
+```
 
 ## Troubleshooting
 
@@ -133,7 +206,7 @@ The command lists every path it checked. Common causes:
 - The installation uses a database filename that is not discovered; point at it with `OPENCODE_DB`.
 - The current user cannot read the OpenCode data directory.
 
-Run `oc-wrapped --debug` for the full discovery report.
+Run `oc-recap --debug` for the full discovery report.
 
 ### "OPENCODE_DB is set but does not point at a readable OpenCode database"
 
@@ -141,62 +214,55 @@ The environment variable overrides automatic discovery, so a stale or misspelled
 
 ### Windows
 
-Paths are resolved with the platform's path rules and the current user's home directory. The tool does not assume Unix-only locations and does not require `HOME` to be set on Windows.
+Paths are resolved with the platform's rules and the current user's home directory. The tool does not assume Unix-only locations and does not require `HOME` to be set on Windows.
 
 ### No activity for a year
 
 Storage was found but the requested year has no sessions. Try another year with `--year`, or run `--debug` to confirm which data directory was read.
 
-## Testing
+## Development
+
+```bash
+bun install       # install dependencies
+bun run dev       # run with hot reload
+bun test          # storage, path, and statistics tests
+bun run typecheck # TypeScript type checking
+bun run build     # type check plus production build for all targets
+```
 
 Tests use isolated temporary fixtures and never read, modify, or delete your real OpenCode data.
 
-```bash
-bun test          # storage, path, and statistics tests
-bun run typecheck # TypeScript type checking
-bun run build     # type check + production build
-```
-
-
-## Building
-
-### Development
-
-```bash
-# Run in development mode with hot reload
-bun run dev
-```
-
-### Production Build
-
-```bash
-# Build for all platforms
-bun run build
-```
-
 ### Releasing
 
-Releases are automated via [semantic-release](https://semantic-release.gitbook.io). Merging PRs with [conventional commits](https://www.conventionalcommits.org) to `main` triggers a release.
+Releases are automated with [semantic-release](https://semantic-release.gitbook.io). Merging [conventional commits](https://www.conventionalcommits.org) into `main` publishes the platform packages and the `oc-recap` package to npm.
 
-## Tech Stack
+### Tech stack
 
 - **Runtime**: [Bun](https://bun.sh)
-- **Image Generation**: [Satori](https://github.com/vercel/satori) + [Resvg](https://github.com/nicolo-ribaudo/resvg-js)
+- **Image generation**: [Satori](https://github.com/vercel/satori) + [Resvg](https://github.com/nicolo-ribaudo/resvg-js)
 - **CLI UI**: [@clack/prompts](https://github.com/natemoo-re/clack)
 - **Font**: IBM Plex Mono
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+Contributions are welcome. Open an issue or submit a pull request; keep commits in conventional-commit format so releases stay automated.
+
+## Acknowledgements
+
+OC Recap originated as a fork of [opencode-wrapped](https://github.com/moddi3/opencode-wrapped) by [moddi3](https://github.com/moddi3).
+
+We acknowledge and appreciate the original author's work. OC Recap builds on that foundation with additional development, compatibility work across OpenCode v1 and v2 storage, analytics, and its own project identity.
+
+The original author does not endorse this fork.
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+MIT — see [LICENSE](LICENSE). The original copyright notice is preserved.
 
 ---
 
 <div align="center">
 
-Made with ❤️ for the [OpenCode](https://opencode.ai) community
+Made for the [OpenCode](https://opencode.ai) community
 
 </div>
