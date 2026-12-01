@@ -42,6 +42,7 @@ oc-wrapped
 | Option          | Description                          |
 | --------------- | ------------------------------------ |
 | `--year, -y`    | Generate wrapped for a specific year |
+| `--debug`       | Show storage discovery diagnostics   |
 | `--help, -h`    | Show help message                    |
 | `--version, -v` | Show version number                  |
 
@@ -76,15 +77,80 @@ The tool generates:
 2. **PNG Image** — A beautiful, shareable wrapped card saved to your home directory
 3. **Clipboard** — Automatically copies the image to your clipboard
 
-## Data Source
+## Data Sources
 
-OpenCode Wrapped reads data from your local OpenCode installation. It follows the XDG Base Directory Specification:
+OpenCode Wrapped reads data from your local OpenCode installation. Nothing is sent anywhere; everything is processed locally.
 
+It supports both major OpenCode storage generations:
+
+- **OpenCode v2** — SQLite database (`session_v2`, `session_message` tables)
+- **OpenCode v1** — SQLite legacy tables (`session`, `message`) and/or the JSON tree under `storage/session`, `storage/message`, and `storage/project`
+
+Upgraded installations often contain both formats. Both are read, then sessions and messages are deduplicated by ID so nothing is counted twice.
+
+### Automatic discovery
+
+OpenCode uses an XDG-style data directory on every operating system. The tool probes, in order:
+
+1. `$XDG_DATA_HOME/opencode`
+2. `~/.local/share/opencode`
+3. Windows only: `%LOCALAPPDATA%\opencode`, then `%APPDATA%\opencode`
+4. macOS only: `~/Library/Application Support/opencode`
+
+Each candidate is checked for a valid storage format before it is used, so unrelated or empty directories are ignored. Missing and unreadable paths are reported instead of silently producing zero sessions.
+
+Database files are discovered inside a data directory in this order:
+
+1. `$OPENCODE_DB` (absolute, or relative to the data directory)
+2. `opencode.db`
+3. `opencode-next.db`
+4. `opencode-<channel>.db` (for example `opencode-beta.db`)
+
+Set `OPENCODE_DB` when you use a non-standard database location:
+
+```bash
+OPENCODE_DB=/path/to/custom.db oc-wrapped
 ```
-$XDG_DATA_HOME/opencode/ (usually ~/.local/share/opencode/)
+
+### Where the numbers come from
+
+Message-level usage is the source of truth for tokens and cost. If a session has no messages carrying usage (common in some v2 databases), its session-level totals are used once, as a whole. Session and message totals are never added together.
+
+### Diagnostics
+
+Run with `--debug` to print the detected format, selected data directory and database, every path checked with its status, session/message counts, and whether usage came from messages or session fallbacks. Message contents are never printed.
+
+## Troubleshooting
+
+### "Unable to locate OpenCode session storage"
+
+The command lists every path it checked. Common causes:
+
+- OpenCode is not installed, or has never been run.
+- Sessions live under a custom `XDG_DATA_HOME`; make sure it is set in the same shell.
+- The installation uses a database filename that is not discovered; point at it with `OPENCODE_DB`.
+- The current user cannot read the OpenCode data directory.
+
+Run `oc-wrapped --debug` for the full discovery report.
+
+### Windows
+
+Paths are resolved with the platform's path rules and the current user's home directory. The tool does not assume Unix-only locations and does not require `HOME` to be set on Windows.
+
+### No activity for a year
+
+Storage was found but the requested year has no sessions. Try another year with `--year`, or run `--debug` to confirm which data directory was read.
+
+## Testing
+
+Tests use isolated temporary fixtures and never read, modify, or delete your real OpenCode data.
+
+```bash
+bun test          # storage, path, and statistics tests
+bun run typecheck # TypeScript type checking
+bun run build     # type check + production build
 ```
 
-No data is sent anywhere. Everything is processed locally.
 
 ## Building
 
