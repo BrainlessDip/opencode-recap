@@ -22,6 +22,23 @@ if (!version) {
   process.exit(1);
 }
 
+// semantic-release derives the next version from git tags. If the tag for the
+// already published version is missing, it restarts at 1.0.0 and would move
+// the "latest" dist-tag backwards.
+const baseVersion = (value: string) => value.split("-")[0].split(".").map(Number);
+const compareVersions = (a: string, b: string) => {
+  const [left, right] = [baseVersion(a), baseVersion(b)];
+  return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
+};
+
+if (compareVersions(version, pkg.version) < 0) {
+  console.error(
+    `Refusing to publish ${version}: it is lower than package.json ${pkg.version}.\n` +
+      `Tag the released version first (git tag -a v${pkg.version} -m "Release ${pkg.version}" && git push origin v${pkg.version}).`,
+  );
+  process.exit(1);
+}
+
 console.log(`\n🚀 Publishing ${pkg.name} v${version}${dryRun ? " (DRY RUN)" : ""}\n`);
 console.log("─".repeat(50));
 
