@@ -1,5 +1,5 @@
 /**
- * OpenCode Wrapped Design Tokens
+ * OC Recap Design Tokens
  *
  * Comprehensive design system for pixel-perfect image generation.
  * All values follow an 8px grid system for consistent visual rhythm.
@@ -158,7 +158,7 @@ export const spacing = {
 // =============================================================================
 
 /**
- * Layout constants for the wrapped image
+ * Layout constants for the recap card
  */
 export const layout = {
   // Canvas dimensions

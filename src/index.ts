@@ -14,27 +14,28 @@ import { formatNumber } from "./utils/format";
 import { buildSummaryLines } from "./summary";
 import { detectInstalledAgents, displayAgentSuggestions } from "./agents";
 import type { OpenCodeStats, StorageDiagnostics } from "./types";
+import pkg from "../package.json";
 
-const VERSION = "1.0.0";
+const VERSION = pkg.version;
 
 function printHelp() {
   console.log(`
-oc-wrapped v${VERSION}
+oc-recap v${VERSION}
 
-Generate your OpenCode year in review stats card.
+Your OpenCode year, decoded.
 
 USAGE:
-  oc-wrapped [OPTIONS]
+  oc-recap [OPTIONS]
 
 OPTIONS:
-  --year <YYYY>    Generate wrapped for a specific year (default: current year)
+  --year <YYYY>    Generate a recap for a specific year (default: current year)
   --debug          Show storage discovery details
   --help, -h       Show this help message
   --version, -v    Show version number
 
 EXAMPLES:
-  oc-wrapped              # Generate current year wrapped
-  oc-wrapped --year 2025  # Generate 2025 wrapped
+  oc-recap              # Generate this year's recap
+  oc-recap --year 2025  # Generate the 2025 recap
 `);
 }
 
@@ -58,11 +59,11 @@ async function main() {
   }
 
   if (values.version) {
-    console.log(`oc-wrapped v${VERSION}`);
+    console.log(`oc-recap v${VERSION}`);
     process.exit(0);
   }
 
-  p.intro("opencode wrapped");
+  p.intro("OC Recap");
 
   const requestedYear = values.year ? parseInt(values.year, 10) : new Date().getFullYear();
 
@@ -71,7 +72,7 @@ async function main() {
     if (Array.isArray(availability.message)) {
       availability.message.forEach((line) => p.log.warn(line));
     } else {
-      p.log.warn(availability.message || "Wrapped not available yet.");
+      p.log.warn(availability.message || "Recap not available yet.");
     }
     p.cancel();
     process.exit(0);
@@ -105,7 +106,7 @@ async function main() {
   p.note(buildSummaryLines(stats).join("\n"), `Your ${requestedYear} in OpenCode`);
 
   // Generate image
-  spinner.start("Generating your wrapped image...");
+  spinner.start("Generating your recap image...");
 
   let image: { fullSize: Buffer; displaySize: Buffer };
   try {
@@ -123,7 +124,7 @@ async function main() {
     p.log.info(`Terminal (${getTerminalName()}) doesn't support inline images`);
   }
 
-  const filename = `oc-wrapped-${requestedYear}.png`;
+  const filename = `oc-recap-${requestedYear}.png`;
   const { success, error } = await copyImageToClipboard(image.fullSize, filename);
 
   if (success) {
@@ -173,20 +174,20 @@ async function main() {
   const detectedAgents = await detectInstalledAgents();
   displayAgentSuggestions(detectedAgents);
 
-  p.outro("Share your wrapped!");
+  p.outro("Share your recap!");
   process.exit(0);
 }
 
 function generateTweetUrl(stats: OpenCodeStats): string {
   const text = [
-    `my ${stats.year} opencode wrapped:`,
+    `my ${stats.year} opencode recap:`,
     ``,
     `${formatNumber(stats.totalSessions)} sessions`,
     `${formatNumber(stats.totalSteps)} steps`,
     `${formatNumber(stats.totalTokens)} tokens`,
     `${stats.maxStreak} day streak`,
     ``,
-    `get yours: npx oc-wrapped`,
+    `get yours: npx oc-recap`,
   ].join("\n");
 
   const url = new URL("https://x.com/intent/tweet");

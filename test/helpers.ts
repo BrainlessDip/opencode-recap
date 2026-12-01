@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TokenCounts } from "../src/types";
 
-export function tempDir(prefix = "oc-wrapped-test-"): string {
+export function tempDir(prefix = "oc-recap-test-"): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 

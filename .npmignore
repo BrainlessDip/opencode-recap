@@ -1,7 +1,6 @@
 # Source files
 src/
-scripts/build.ts
-scripts/build-npm.ts
+scripts/
 
 # Assets (bundled into binary)
 assets/
@@ -10,6 +9,9 @@ assets/
 *.ts
 tsconfig.json
 bun.lock
+.bun-cache/
+mise.toml
+.releaserc.mjs
 
 # Build artifacts
 dist/

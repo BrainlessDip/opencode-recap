@@ -1,4 +1,4 @@
-// Types for OpenCode Wrapped
+// Types for OC Recap
 
 export interface TokenCounts {
   input: number;
@@ -168,7 +168,7 @@ export interface ProviderStats {
 export interface OpenCodeStats {
   year: number;
 
-  // Storage discovery details (not rendered in the wrapped image)
+  // Storage discovery details (not rendered on the recap card)
   diagnostics: StorageDiagnostics;
 
   // Time-based

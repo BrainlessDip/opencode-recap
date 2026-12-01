@@ -1,25 +1,39 @@
 {
-  "name": "oc-wrapped",
-  "version": "1.0.0",
+  "name": "oc-recap",
+  "version": "2.0.0",
   "author": {
-    "name": "moddi3 (Vlad Ivanov)",
-    "email": "oss@moddi3.com"
+    "name": "Dip Dey",
+    "url": "https://github.com/BrainlessDip"
   },
-  "description": "Generate a personalized Spotify Wrapped-style summary of your OpenCode usage",
+  "contributors": [
+    {
+      "name": "Vlad Ivanov",
+      "url": "https://github.com/moddi3"
+    }
+  ],
+  "description": "Your OpenCode year, decoded. A cross-platform CLI for detailed OpenCode usage analytics and personalized recaps.",
   "keywords": [
     "opencode",
-    "wrapped",
-    "opencode-wrapped",
-    "oc-wrapped"
+    "recap",
+    "year-in-review",
+    "analytics",
+    "cli",
+    "developer-tools",
+    "typescript",
+    "bun"
   ],
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/moddi3/opencode-wrapped.git"
+    "url": "git+https://github.com/BrainlessDip/opencode-wrapped.git"
+  },
+  "homepage": "https://github.com/BrainlessDip/opencode-wrapped#readme",
+  "bugs": {
+    "url": "https://github.com/BrainlessDip/opencode-wrapped/issues"
   },
   "type": "module",
   "bin": {
-    "oc-wrapped": "./bin/oc-wrapped"
+    "oc-recap": "./bin/oc-recap"
   },
   "scripts": {
     "start": "bun src/index.ts",

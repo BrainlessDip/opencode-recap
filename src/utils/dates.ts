@@ -90,7 +90,7 @@ export function isWrappedAvailable(year: number): { available: boolean; message?
   if (year > currentYear) {
     return {
       available: false,
-      message: `OpenCode Wrapped ${year} isn't available yet. The future hasn't been written!`,
+      message: `OC Recap ${year} isn't available yet. The future hasn't been written!`,
     };
   }
 

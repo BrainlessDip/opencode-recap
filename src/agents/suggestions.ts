@@ -52,7 +52,7 @@ export function displayStyledSuggestions(agents: DetectedAgent[]): void {
     return reset(`  ${linkedName}${padding}  ${dim("→")}  ${dim(agent.wrappedCommand)}`);
   });
 
-  const content = [...lines, "", "Generate wrapped stats for those too!"].join("\n");
+  const content = [...lines, "", "Generate recaps for those too!"].join("\n");
   p.note(content, "Other AI agents detected on your system");
 }
 

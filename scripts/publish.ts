@@ -55,9 +55,17 @@ if (fs.existsSync(binaryPath)) {
 // Prepare main package
 console.log("\n📁 Preparing main package...");
 
-await $`mkdir -p ./dist/${targetpackageName}/bin`;
-await $`cp -r ./bin ./dist/${targetpackageName}/`;
-await $`cp scripts/postinstall.mjs dist/${targetpackageName}/postinstall.mjs`;
+const mainPackageDir = path.join(dir, "dist", targetpackageName);
+fs.mkdirSync(path.join(mainPackageDir, "bin"), { recursive: true });
+fs.cpSync(path.join(dir, "bin"), path.join(mainPackageDir, "bin"), { recursive: true });
+fs.copyFileSync(path.join(dir, "scripts", "postinstall.mjs"), path.join(mainPackageDir, "postinstall.mjs"));
+fs.copyFileSync(path.join(dir, "README.md"), path.join(mainPackageDir, "README.md"));
+fs.copyFileSync(path.join(dir, "LICENSE"), path.join(mainPackageDir, "LICENSE"));
+fs.mkdirSync(path.join(mainPackageDir, "assets", "images"), { recursive: true });
+fs.copyFileSync(
+  path.join(dir, "assets", "images", "demo-recap.png"),
+  path.join(mainPackageDir, "assets", "images", "demo-recap.png")
+);
 
 await Bun.file(`./dist/${targetpackageName}/package.json`).write(
   JSON.stringify(
@@ -69,8 +77,8 @@ await Bun.file(`./dist/${targetpackageName}/package.json`).write(
       scripts: { postinstall: "node ./postinstall.mjs" },
       optionalDependencies: binaries,
       repository: pkg.repository,
-      // homepage: pkg.homepage,
-      // bugs: pkg.bugs,
+      homepage: pkg.homepage,
+      bugs: pkg.bugs,
       keywords: pkg.keywords,
       author: pkg.author,
       license: pkg.license,

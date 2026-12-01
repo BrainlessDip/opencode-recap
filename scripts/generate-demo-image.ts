@@ -131,12 +131,12 @@ function generateDemoStats(): OpenCodeStats {
 }
 
 async function main() {
-  console.log("Generating demo wrapped image...");
+  console.log("Generating demo recap image...");
 
   const stats = generateDemoStats();
   const image = await generateImage(stats);
 
-  const outputPath = join(import.meta.dir, "..", "assets", "images", "demo-wrapped.png");
+  const outputPath = join(import.meta.dir, "..", "assets", "images", "demo-recap.png");
   await Bun.write(outputPath, image.fullSize);
 
   console.log(`Demo image saved to: ${outputPath}`);

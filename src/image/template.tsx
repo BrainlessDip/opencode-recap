@@ -26,7 +26,7 @@ export function WrappedTemplate({ stats }: { stats: OpenCodeStats }) {
     >
       <Header year={stats.year} />
 
-      <div style={{ marginTop: spacing[12], display: "flex", flexDirection: "row", gap: spacing[16], alignItems: "flex-start" }}>
+      <div style={{ marginTop: spacing[12], display: "flex", flexDirection: "row", gap: spacing[8], alignItems: "flex-start" }}>
         <HeroStatItem
           label="Started"
           subtitle={formatDate(stats.firstSessionDate)}
@@ -120,7 +120,7 @@ function Header({ year }: { year: number }) {
           marginTop: spacing[2],
         }}
       >
-        wrapped
+        recap
         <span
           style={{
             fontWeight: typography.weight.bold,
@@ -136,8 +136,8 @@ function Header({ year }: { year: number }) {
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const BAR_HEIGHT = 100;
-const BAR_WIDTH = 56;
-const BAR_GAP = 12;
+const BAR_WIDTH = 48;
+const BAR_GAP = 10;
 
 const HERO_STAT_CONTENT_HEIGHT = BAR_HEIGHT + spacing[2] + 50;
 
@@ -505,7 +505,7 @@ function Footer() {
           letterSpacing: typography.letterSpacing.normal,
         }}
       >
-        npx oc-wrapped
+        npx oc-recap
       </span>
     </div>
   );
