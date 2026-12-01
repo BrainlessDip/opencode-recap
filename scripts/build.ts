@@ -32,8 +32,11 @@ export const buildTargets = async (version: string) => {
         {
           name,
           version: version,
+          description: pkg.description,
+          license: pkg.license,
           os: [item.os],
           cpu: [item.arch],
+          libc: item.os !== "linux" ? undefined : [item.abi ?? "glibc"],
           repository: pkg.repository,
         },
         null,

@@ -40,23 +40,18 @@ afterEach(() => {
 });
 
 describe("candidatePackages", () => {
-  test("windows x64 prefers the optimized build and falls back to baseline", () => {
-    expect(candidatePackages("win32", "x64")).toEqual([
-      "oc-recap-windows-x64",
-      "oc-recap-windows-x64-baseline",
-    ]);
+  test("windows x64 uses the single build", () => {
+    expect(candidatePackages("win32", "x64")).toEqual(["oc-recap-windows-x64"]);
   });
 
-  test("linux x64 tries glibc, baseline, then musl variants", () => {
+  test("linux x64 tries glibc, then musl", () => {
     expect(candidatePackages("linux", "x64")).toEqual([
       "oc-recap-linux-x64",
-      "oc-recap-linux-x64-baseline",
       "oc-recap-linux-x64-musl",
-      "oc-recap-linux-x64-baseline-musl",
     ]);
   });
 
-  test("linux arm64 has no baseline build", () => {
+  test("linux arm64 tries glibc, then musl", () => {
     expect(candidatePackages("linux", "arm64")).toEqual([
       "oc-recap-linux-arm64",
       "oc-recap-linux-arm64-musl",
@@ -67,11 +62,8 @@ describe("candidatePackages", () => {
     expect(candidatePackages("darwin", "arm64")).toEqual(["oc-recap-darwin-arm64"]);
   });
 
-  test("macOS x64 falls back to baseline", () => {
-    expect(candidatePackages("darwin", "x64")).toEqual([
-      "oc-recap-darwin-x64",
-      "oc-recap-darwin-x64-baseline",
-    ]);
+  test("macOS x64 has a single build", () => {
+    expect(candidatePackages("darwin", "x64")).toEqual(["oc-recap-darwin-x64"]);
   });
 
   test("unsupported platforms resolve to nothing", () => {
@@ -92,22 +84,21 @@ describe("binaryName", () => {
 describe("findBinaries", () => {
   test("returns candidates in preference order", () => {
     const root = makeRoot();
-    installPackage(root, "oc-recap-windows-x64", { bin: "oc-recap.exe" });
-    installPackage(root, "oc-recap-windows-x64-baseline", { bin: "oc-recap.exe" });
+    installPackage(root, "oc-recap-linux-x64");
+    installPackage(root, "oc-recap-linux-x64-musl");
 
     const found = findBinaries({
       startDir: startDirFor(root),
-      packages: candidatePackages("win32", "x64"),
+      packages: candidatePackages("linux", "x64"),
       version: "2.0.0",
-      binaryName: "oc-recap.exe",
     });
 
     expect(found.map((item) => item.packageName)).toEqual([
-      "oc-recap-windows-x64",
-      "oc-recap-windows-x64-baseline",
+      "oc-recap-linux-x64",
+      "oc-recap-linux-x64-musl",
     ]);
     expect(found[0].binaryPath).toBe(
-      path.join(root, "node_modules", "oc-recap-windows-x64", "bin", "oc-recap.exe")
+      path.join(root, "node_modules", "oc-recap-linux-x64", "bin", "oc-recap")
     );
   });
 

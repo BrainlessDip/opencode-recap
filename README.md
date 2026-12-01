@@ -47,7 +47,7 @@ oc-recap
 ```text
 $ oc-recap --help
 
-oc-recap v2.0.0
+oc-recap v2.0.2
 
 Your OpenCode year, decoded.
 

@@ -40,9 +40,9 @@ export function binaryName(platform) {
 }
 
 /**
- * Platform package names to try, best first. Every combination npm can install
- * is listed, so a glibc binary on Alpine (or a baseline CPU) falls through to
- * the next candidate instead of failing.
+ * Platform package names to try, best first. Linux lists the glibc build
+ * before the musl build, so a glibc binary on Alpine falls through instead of
+ * failing.
  *
  * @param {string} platform - process.platform
  * @param {string} arch - process.arch
@@ -57,14 +57,7 @@ export function candidatePackages(platform, arch) {
   const base = `oc-recap-${tag}`;
 
   if (platform === "linux") {
-    if (arch === "x64") {
-      return [base, `${base}-baseline`, `${base}-musl`, `${base}-baseline-musl`];
-    }
     return [base, `${base}-musl`];
-  }
-
-  if ((platform === "win32" || platform === "darwin") && arch === "x64") {
-    return [base, `${base}-baseline`];
   }
 
   return [base];

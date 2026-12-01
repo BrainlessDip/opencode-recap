@@ -23,7 +23,6 @@
     "bun"
   ],
   "license": "MIT",
-  "private": true,
   "repository": {
     "type": "git",
     "url": "git+https://github.com/BrainlessDip/opencode-recap.git"
@@ -62,5 +61,14 @@
     "bunup": "^0.16.10",
     "semantic-release": "^25.0.2",
     "typescript": "^5.0.0"
+  },
+  "optionalDependencies": {
+    "oc-recap-windows-x64": "2.0.2",
+    "oc-recap-linux-x64": "2.0.2",
+    "oc-recap-linux-arm64": "2.0.2",
+    "oc-recap-linux-x64-musl": "2.0.2",
+    "oc-recap-linux-arm64-musl": "2.0.2",
+    "oc-recap-darwin-x64": "2.0.2",
+    "oc-recap-darwin-arm64": "2.0.2"
   }
 }

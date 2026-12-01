@@ -5,7 +5,7 @@ import path from "path";
 import fs from "fs";
 
 import pkg from "../package.json";
-import { targetpackageName } from "./bunup-builds";
+import { getTargetName, targetpackageName, targets } from "./bunup-builds";
 import { buildTargets } from "./build";
 
 const dir = path.resolve(import.meta.dir, "..");
@@ -13,12 +13,14 @@ $.cwd(dir);
 
 const args = Bun.argv.slice(2);
 const dryRun = args.includes("--dry-run");
-const versionArg = args.find((arg) => !arg.startsWith("--"));
+const versionArg = args.find((arg) => !arg.startsWith("--"))?.replace(/^v/, "");
+// Default to the manifest version so tag-driven CI runs need no argument.
+const releaseVersion = versionArg ?? pkg.version;
 // Append a prerelease suffix during dry runs to avoid "already published" errors
-const version = dryRun && versionArg ? `${versionArg}-dry-run.${Date.now()}` : versionArg;
+const version = dryRun ? `${releaseVersion}-dry-run.${Date.now()}` : releaseVersion;
 
 if (!version) {
-  console.error("Usage: bun run scripts/publish.ts <version> [--dry-run]");
+  console.error("Usage: bun run scripts/publish.ts [version] [--dry-run]");
   process.exit(1);
 }
 
@@ -52,9 +54,15 @@ if (dryRun) {
 const packageJsonPath = path.join(dir, "package.json");
 const originalManifest = fs.readFileSync(packageJsonPath, "utf8");
 const needsVersionSync = pkg.version !== version;
+const platformPackages = Object.fromEntries(
+  targets.map((target) => [getTargetName(target), version])
+);
 
 if (needsVersionSync) {
-  fs.writeFileSync(packageJsonPath, `${JSON.stringify({ ...pkg, version }, null, 2)}\n`);
+  fs.writeFileSync(
+    packageJsonPath,
+    `${JSON.stringify({ ...pkg, version, optionalDependencies: platformPackages }, null, 2)}\n`
+  );
 }
 
 let binaries: Record<string, string>;
@@ -126,39 +134,82 @@ await Bun.file(`./dist/${targetpackageName}/package.json`).write(
 
 console.log("✅ Main package prepared");
 
-// Publish platform packages
+const isPublished = async (name: string, v: string) => {
+  const result = await $`npm view ${`${name}@${v}`} version`.quiet().nothrow();
+  return result.exitCode === 0;
+};
+
+const otp = process.env.NPM_OTP;
+// Publish from the repo root so npm reads the repo .npmrc (and its token env
+// var) instead of falling back to the user-level config. Passing the package
+// folder as an argument keeps the package's own manifest and files.
+const publishPackage = async (packagePath: string) => {
+  const target = `./${path.relative(dir, packagePath).replaceAll("\\", "/")}`;
+  if (dryRun) {
+    await $`npm publish ${target} --access public --dry-run --tag dry-run`.cwd(
+      dir
+    );
+  } else if (otp) {
+    await $`npm publish ${target} --access public ${`--otp=${otp}`}`.cwd(dir);
+  } else {
+    await $`npm publish ${target} --access public`.cwd(dir);
+  }
+};
+
+// Publish platform packages. Concurrently when a one-time password is set:
+// every package then authenticates inside the same OTP window.
 console.log("\n📤 Publishing platform packages...");
 
-for (const [name] of Object.entries(binaries)) {
-  const targetPath = path.join(dir, "dist", name);
+let published = 0;
 
-  if (process.platform !== "win32") {
-    await $`chmod -R 755 .`.cwd(targetPath);
-  }
+const platformResults = await Promise.allSettled(
+  Object.keys(binaries).map(async (name) => {
+    const targetPath = path.join(dir, "dist", name);
 
-  if (dryRun) {
-    await $`npm publish --access public --dry-run --tag dry-run`.cwd(targetPath);
-    console.log(`✅ Would publish ${name}`);
-  } else {
-    await $`npm publish --access public`.cwd(targetPath);
-    console.log(`✅ Published ${name}`);
+    if (process.platform !== "win32") {
+      await $`chmod -R 755 .`.cwd(targetPath);
+    }
+
+    if (!dryRun && (await isPublished(name, version))) {
+      console.log(`⏭️  ${name}@${version} is already published, skipping`);
+      return;
+    }
+
+    await publishPackage(targetPath);
+    return name;
+  })
+);
+
+for (const result of platformResults) {
+  if (result.status === "fulfilled" && result.value) {
+    console.log(`✅ Published ${result.value}`);
+    published++;
+  } else if (result.status === "rejected") {
+    console.error(`❌ ${result.reason}`);
   }
+}
+
+if (platformResults.some((result) => result.status === "rejected")) {
+  process.exit(1);
 }
 
 // Publish main package
 console.log("\n📤 Publishing main package...");
 
 const mainPackagePath = path.join(dir, "dist", targetpackageName);
-if (dryRun) {
-  await $`npm publish --access public --dry-run --tag dry-run`.cwd(mainPackagePath);
-  console.log(`✅ Would publish ${pkg.name}`);
+if (!dryRun && (await isPublished(pkg.name, version))) {
+  console.log(`⏭️  ${pkg.name}@${version} is already published, skipping`);
 } else {
-  await $`npm publish --access public`.cwd(mainPackagePath);
-  console.log(`✅ Published ${pkg.name}`);
+  if (process.platform !== "win32") {
+    await $`chmod 755 bin/oc-recap`.cwd(mainPackagePath);
+  }
+  await publishPackage(mainPackagePath);
+  console.log(`✅ ${dryRun ? "Would publish" : "Published"} ${pkg.name}`);
+  published++;
 }
 
 // Summary
 console.log(`\n${"─".repeat(50)}`);
 console.log(`\n✅ ${dryRun ? "Dry run" : "Publish"} complete!\n`);
 console.log(`Version: ${version}`);
-console.log(`Packages: ${Object.keys(binaries).length + 1}`);
+console.log(`Packages: ${published}`);
