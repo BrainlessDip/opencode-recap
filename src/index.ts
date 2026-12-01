@@ -12,6 +12,7 @@ import { copyImageToClipboard } from "./clipboard";
 import { isWrappedAvailable } from "./utils/dates";
 import { formatNumber } from "./utils/format";
 import { buildSummaryLines } from "./summary";
+import { createProgress } from "./progress";
 import type { OpenCodeStats, StorageDiagnostics } from "./types";
 import pkg from "../package.json";
 
@@ -77,46 +78,48 @@ async function main() {
     process.exit(0);
   }
 
-  const spinner = p.spinner();
-  spinner.start("Scanning your OpenCode history...");
+  const progress = createProgress();
+  const startedAt = Date.now();
 
   let stats;
   try {
-    stats = await calculateStats(requestedYear);
+    stats = await calculateStats(requestedYear, undefined, progress.report);
   } catch (error) {
-    spinner.stop("Failed to collect stats");
+    progress.clear();
     p.cancel(formatUnexpectedError(error, values.debug));
     process.exit(1);
   }
+
+  progress.clear();
 
   if (values.debug) {
     p.note(formatDiagnostics(stats.diagnostics), "Storage diagnostics");
   }
 
   if (stats.totalPrompts === 0 && stats.totalSteps === 0) {
-    spinner.stop("No data found");
     p.cancel(storageProblemMessage(stats.diagnostics, requestedYear, values.debug === true));
     process.exit(exitCodeFor(stats.diagnostics));
   }
 
-  spinner.stop("Found your stats!");
+  const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+  progress.succeed(`Analysis completed in ${elapsed}s`);
 
   // Display summary
   p.note(buildSummaryLines(stats).join("\n"), `Your ${requestedYear} in OpenCode`);
 
   // Generate image
-  spinner.start("Generating your recap image...");
+  progress.report({ stage: "report", label: "Preparing your Wrapped report..." });
 
   let image: { fullSize: Buffer; displaySize: Buffer };
   try {
     image = await generateImage(stats);
   } catch (error) {
-    spinner.stop("Failed to generate image");
+    progress.clear();
     p.cancel(`Error generating image: ${error}`);
     process.exit(1);
   }
 
-  spinner.stop("Image generated!");
+  progress.succeed("Image generated!");
 
   const displayed = await displayInTerminal(image.displaySize);
   if (!displayed) {

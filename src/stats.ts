@@ -11,6 +11,7 @@ import type {
 } from "./types";
 import { collectData } from "./storage";
 import { fetchModelsData, getModelDisplayName, getProviderDisplayName } from "./models";
+import type { ProgressReporter } from "./progress";
 
 interface ModelUsage {
   providerID: string;
@@ -29,12 +30,24 @@ interface ProviderUsage {
 
 const TOP_LIMIT = 3;
 
-export async function calculateStats(year: number, data?: CollectedData): Promise<OpenCodeStats> {
+export async function calculateStats(
+  year: number,
+  data?: CollectedData,
+  onProgress?: ProgressReporter
+): Promise<OpenCodeStats> {
   const [, collected] = await Promise.all([
     fetchModelsData(),
-    data ? Promise.resolve(data) : collectData(year),
+    data ? Promise.resolve(data) : collectData(year, onProgress),
   ]);
-  return computeStats(year, collected);
+  onProgress?.({
+    stage: "stats",
+    label: "Calculating statistics",
+    current: 0,
+    total: collected.messages.length,
+  });
+  return computeStats(year, collected, (current, total) =>
+    onProgress?.({ stage: "stats", label: "Calculating statistics", current, total })
+  );
 }
 
 /**
@@ -42,7 +55,11 @@ export async function calculateStats(year: number, data?: CollectedData): Promis
  * in OpenCode v2.4.3: tokens from assistant messages (five fields), cost from
  * recorded message cost plus compaction usage events, counts from message rows.
  */
-export function computeStats(year: number, collected: CollectedData): OpenCodeStats {
+export function computeStats(
+  year: number,
+  collected: CollectedData,
+  onProgress?: (current: number, total: number) => void
+): OpenCodeStats {
   const sessionsByID = new Map(collected.sessions.map((session) => [session.id, session]));
   const from = new Date(year, 0, 1).getTime();
   const to = new Date(year + 1, 0, 1).getTime();
@@ -62,8 +79,14 @@ export function computeStats(year: number, collected: CollectedData): OpenCodeSt
   let totalCacheReadTokens = 0;
   let totalCacheWriteTokens = 0;
   let totalCost = 0;
+  const totalMessages = collected.messages.length;
+  let processedMessages = 0;
 
   for (const message of collected.messages) {
+    processedMessages++;
+    if (processedMessages % 1000 === 0) {
+      onProgress?.(processedMessages, totalMessages);
+    }
     if (message.time.created < from || message.time.created >= to) continue;
 
     const session = sessionsByID.get(message.sessionID);
@@ -131,6 +154,7 @@ export function computeStats(year: number, collected: CollectedData): OpenCodeSt
     });
     totalCost += event.cost || 0;
   }
+  onProgress?.(totalMessages, totalMessages);
 
   const totalTokens =
     totalInputTokens +

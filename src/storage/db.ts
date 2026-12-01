@@ -216,12 +216,26 @@ function query(db: Database, sql: string, params: Array<string | number>): Row[]
   return db.query(sql).all(...params) as Row[];
 }
 
+/** Prepared-statement iterator: lets progress follow rows without a COUNT(*). */
+function iterate(db: Database, sql: string, params: Array<string | number>): Iterable<Row> {
+  return db.query(sql).iterate(...params) as Iterable<Row>;
+}
+
+export interface DatabaseProgress {
+  sessions: number;
+  messages: number;
+}
+
 function yearBounds(year?: number): [number, number] | null {
   if (year === undefined) return null;
   return [new Date(year, 0, 1).getTime(), new Date(year + 1, 0, 1).getTime()];
 }
 
-export async function readDatabase(dbPath: string, year?: number): Promise<RawStore> {
+export async function readDatabase(
+  dbPath: string,
+  year?: number,
+  onProgress?: (progress: DatabaseProgress) => void
+): Promise<RawStore> {
   const store: RawStore = {
     sessions: [],
     messages: [],
@@ -260,19 +274,25 @@ export async function readDatabase(dbPath: string, year?: number): Promise<RawSt
       }
     }
     store.sessions = [...sessions.values()];
+    onProgress?.({ sessions: store.sessions.length, messages: 0 });
 
     const bounds = yearBounds(year);
     const messages = new Map<string, MessageData>();
     let skipped = 0;
+    let processed = 0;
 
     if (tables.has("session_message")) {
       const sql = bounds
         ? "select * from session_message where type in ('user', 'assistant') and time_created >= ? and time_created < ?"
         : "select * from session_message where type in ('user', 'assistant')";
-      for (const row of query(db, sql, bounds ?? [])) {
+      for (const row of iterate(db, sql, bounds ?? [])) {
         const message = messageFromRow(row);
         if (message) messages.set(message.id, message);
         else skipped++;
+        processed++;
+        if (processed % 500 === 0) {
+          onProgress?.({ sessions: store.sessions.length, messages: processed });
+        }
       }
 
       const countSql = bounds
@@ -291,21 +311,24 @@ export async function readDatabase(dbPath: string, year?: number): Promise<RawSt
       const sql = bounds
         ? "select * from message where time_created >= ? and time_created < ?"
         : "select * from message";
-      for (const row of query(db, sql, bounds ?? [])) {
+      for (const row of iterate(db, sql, bounds ?? [])) {
+        processed++;
         const message = messageFromRow(row);
         if (!message) {
           skipped++;
-          continue;
-        }
-        if (!USER_FACING_TYPES.has(message.role)) {
+        } else if (!USER_FACING_TYPES.has(message.role)) {
           store.ignoredEvents++;
-          continue;
+        } else if (!messages.has(message.id)) {
+          messages.set(message.id, message);
         }
-        if (!messages.has(message.id)) messages.set(message.id, message);
+        if (processed % 500 === 0) {
+          onProgress?.({ sessions: store.sessions.length, messages: processed });
+        }
       }
     }
 
     store.messages = [...messages.values()];
+    onProgress?.({ sessions: store.sessions.length, messages: processed });
     if (skipped > 0) {
       store.notes.push(`Skipped ${skipped} malformed message record(s) in database`);
     }

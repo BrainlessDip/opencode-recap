@@ -14,6 +14,7 @@ import type {
 import { detectStorage, type DetectionResult } from "./detect";
 import { readDatabase } from "./db";
 import { readLegacyFiles } from "./files";
+import { formatCount, type ProgressReporter } from "../progress";
 
 interface MergedStore {
   sessions: SessionData[];
@@ -104,18 +105,38 @@ function diagnosticsFor(
 
 export async function collectWithDetection(
   detection: DetectionResult,
-  year?: number
+  year?: number,
+  onProgress?: ProgressReporter
 ): Promise<CollectedData> {
   const stores: RawStore[] = [];
+  const total = detection.stores.length;
 
-  for (const store of detection.stores) {
+  if (total > 0) {
+    onProgress?.({ stage: "read", label: "Reading databases", detail: `0 / ${total} stores` });
+  }
+
+  for (let index = 0; index < detection.stores.length; index++) {
+    const store = detection.stores[index];
+    const report = (sessions: number, messages: number) => {
+      onProgress?.({
+        stage: "read",
+        label: "Reading databases",
+        detail: `store ${index + 1}/${total} · ${formatCount(sessions)} sessions · ${formatCount(messages)} messages`,
+      });
+    };
+
     if (store.database) {
-      stores.push(await readDatabase(store.database, year));
+      stores.push(await readDatabase(store.database, year, (progress) => report(progress.sessions, progress.messages)));
     } else if (store.storage) {
-      stores.push(await readLegacyFiles(store.storage, year));
+      stores.push(
+        await readLegacyFiles(store.storage, year, undefined, (progress) =>
+          report(progress.sessions, progress.messages)
+        )
+      );
     }
   }
 
+  onProgress?.({ stage: "normalize", label: "Normalizing records" });
   const merged = mergeStores(stores);
 
   return {
@@ -127,7 +148,18 @@ export async function collectWithDetection(
   };
 }
 
-export async function collectData(year?: number): Promise<CollectedData> {
+export async function collectData(
+  year?: number,
+  onProgress?: ProgressReporter
+): Promise<CollectedData> {
+  onProgress?.({ stage: "discover", label: "Discovering OpenCode data" });
   const detection = await detectStorage();
-  return collectWithDetection(detection, year);
+  if (detection.stores.length > 0) {
+    onProgress?.({
+      stage: "discover",
+      label: "Discovering OpenCode data",
+      detail: `${detection.stores.length} store(s) found`,
+    });
+  }
+  return collectWithDetection(detection, year, onProgress);
 }

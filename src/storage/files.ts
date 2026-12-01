@@ -153,7 +153,8 @@ async function readJson(path: string): Promise<unknown | null> {
 export async function readLegacyFiles(
   storagePath: string,
   year?: number,
-  io: StorageIo = defaultStorageIo
+  io: StorageIo = defaultStorageIo,
+  onProgress?: (progress: { sessions: number; messages: number }) => void
 ): Promise<RawStore> {
   const store: RawStore = {
     sessions: [],
@@ -200,6 +201,7 @@ export async function readLegacyFiles(
   } catch (error) {
     store.notes.push(`Cannot read session storage at ${sessionRoot}: ${describe(error)}`);
   }
+  onProgress?.({ sessions: sessions.size, messages: 0 });
 
   // Projects: flat JSON files.
   const projectRoot = join(storagePath, "project");
@@ -220,6 +222,7 @@ export async function readLegacyFiles(
 
   // Messages: <message>/<sessionID>/<file>.json, sessionID from the directory.
   const messageRoot = join(storagePath, "message");
+  let processed = 0;
   try {
     for (const entry of await io.readdir(messageRoot)) {
       const entryPath = join(messageRoot, entry);
@@ -239,11 +242,15 @@ export async function readLegacyFiles(
       }
 
       for (const { file, sessionID } of files) {
+        processed++;
         const parsed = messageFromFile(
           await readJson(file),
           file.replace(/.*[\\/]/, "").replace(/\.json$/i, ""),
           sessionID
         );
+        if (processed % 50 === 0) {
+          onProgress?.({ sessions: sessions.size, messages: processed });
+        }
         if (!parsed) {
           malformed++;
           continue;
@@ -276,5 +283,6 @@ export async function readLegacyFiles(
   store.sessions = [...sessions.values()];
   store.messages = [...messages.values()];
   store.projects = [...projects.values()];
+  onProgress?.({ sessions: sessions.size, messages: processed });
   return store;
 }
