@@ -20,11 +20,17 @@ export function timestamp(year: number, month = 0, day = 1, hour = 12): number {
   return new Date(year, month, day, hour).getTime();
 }
 
-export function tokens(input: number, output: number, cacheRead = 0, cacheWrite = 0): TokenCounts {
+export function tokens(
+  input: number,
+  output: number,
+  cacheRead = 0,
+  cacheWrite = 0,
+  reasoning = 0
+): TokenCounts {
   return {
     input,
     output,
-    reasoning: 0,
+    reasoning,
     cache: { read: cacheRead, write: cacheWrite },
   };
 }
@@ -34,8 +40,9 @@ export interface SessionFixture {
   created: number;
   projectID?: string;
   parentID?: string;
+  forkSessionID?: string;
   title?: string;
-  model?: { id: string; providerID: string };
+  model?: { id: string; providerID: string; variant?: string };
   cost?: number;
   tokens?: TokenCounts;
 }
@@ -47,6 +54,7 @@ export interface MessageFixture {
   role?: string;
   modelID?: string;
   providerID?: string;
+  variant?: string;
   cost?: number;
   tokens?: TokenCounts;
 }
@@ -66,13 +74,23 @@ export interface DatabaseFixture {
   legacyMessages?: MessageFixture[];
   projects?: ProjectFixture[];
   ignoredTypes?: string[];
+  usageEvents?: UsageEventFixture[];
   migrationId?: string;
+}
+
+export interface UsageEventFixture {
+  sessionID: string;
+  source?: string;
+  created: number;
+  cost?: number;
+  tokens?: TokenCounts;
 }
 
 const SESSION_COLUMNS = `
   id text primary key,
   project_id text,
   parent_id text,
+  fork_session_id text,
   slug text,
   directory text,
   title text,
@@ -135,6 +153,17 @@ export function createDatabase(path: string, fixture: DatabaseFixture = {}): str
     )`
   );
 
+  db.run(
+    `create table if not exists event (
+      id text primary key,
+      aggregate_id text,
+      seq integer,
+      type text,
+      data text,
+      created integer
+    )`
+  );
+
   if (fixture.migrationId) {
     db.run(
       `create table if not exists migration (id text primary key, time_completed integer not null)`
@@ -150,13 +179,14 @@ export function createDatabase(path: string, fixture: DatabaseFixture = {}): str
   for (const session of fixture.sessions ?? []) {
     db.run(
       `insert into ${sessionTable}
-        (id, project_id, parent_id, directory, title, version, model, cost,
+        (id, project_id, parent_id, fork_session_id, directory, title, version, model, cost,
          tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write,
          summary_additions, summary_deletions, summary_files, time_created, time_updated)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 2, 3, ?, ?)`,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 2, 3, ?, ?)`,
       session.id,
       session.projectID ?? "project-1",
       session.parentID ?? null,
+      session.forkSessionID ?? null,
       `/work/${session.projectID ?? "project-1"}`,
       session.title ?? `Session ${session.id}`,
       "2.4.2",
@@ -184,7 +214,7 @@ export function createDatabase(path: string, fixture: DatabaseFixture = {}): str
       message.created + 10,
       JSON.stringify({
         role: message.role ?? "assistant",
-        model: { id: message.modelID, providerID: message.providerID },
+        model: { id: message.modelID, providerID: message.providerID, variant: message.variant },
         cost: message.cost,
         tokens: message.tokens,
         finish: "stop",
@@ -231,6 +261,7 @@ export function createDatabase(path: string, fixture: DatabaseFixture = {}): str
       message.created + 10,
       JSON.stringify({
         role: message.role ?? "assistant",
+        model: { id: message.modelID, providerID: message.providerID, variant: message.variant },
         modelID: message.modelID,
         providerID: message.providerID,
         cost: message.cost,
@@ -240,6 +271,22 @@ export function createDatabase(path: string, fixture: DatabaseFixture = {}): str
       })
     );
   }
+
+  (fixture.usageEvents ?? []).forEach((event, index) => {
+    db.run(
+      `insert into event (id, aggregate_id, seq, type, data, created)
+       values (?, ?, ?, 'session.usage.recorded.1', ?, ?)`,
+      `event-${index}`,
+      event.sessionID,
+      index,
+      JSON.stringify({
+        source: event.source ?? "compaction",
+        cost: event.cost ?? 0,
+        tokens: event.tokens ?? tokens(0, 0),
+      }),
+      event.created
+    );
+  });
 
   for (const project of fixture.projects ?? []) {
     db.run(
@@ -279,9 +326,13 @@ export function createV1Storage(storagePath: string, fixture: FilesFixture = {})
       id: session.id,
       projectID: session.projectID ?? "project-1",
       parentID: session.parentID,
+      forkSessionID: session.forkSessionID,
       directory: `/work/${session.projectID ?? "project-1"}`,
       title: session.title ?? `Session ${session.id}`,
       version: "1.0.150",
+      model: session.model,
+      cost: session.cost,
+      tokens: session.tokens,
       time: { created: session.created, updated: session.created + 1000 },
       summary: { additions: 1, deletions: 2, files: 3 },
     });
@@ -291,8 +342,10 @@ export function createV1Storage(storagePath: string, fixture: FilesFixture = {})
     writeJson(join(storagePath, "message", message.sessionID, `${message.id}.json`), {
       id: message.id,
       role: message.role ?? "assistant",
+      model: { id: message.modelID, providerID: message.providerID, variant: message.variant },
       modelID: message.modelID,
       providerID: message.providerID,
+      variant: message.variant,
       cost: message.cost,
       tokens: message.tokens,
       time: { created: message.created, completed: message.created + 10 },

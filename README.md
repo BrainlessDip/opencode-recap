@@ -48,10 +48,10 @@ oc-wrapped
 
 ## Features
 
-- Sessions, messages, tokens, projects, and streaks
+- Sessions, prompts, steps, tokens, projects, and streaks
 - GitHub-style activity heatmap
 - Top models and providers breakdown
-- OpenCode Zen cost tracking
+- Recorded cost from your own messages
 - Shareable PNG image
 - Inline image display (Ghostty, Kitty, iTerm2, WezTerm, Konsole)
 - Auto-copy to clipboard
@@ -86,7 +86,7 @@ It supports both major OpenCode storage generations:
 - **OpenCode v2** — SQLite database (`session_v2`, `session_message` tables)
 - **OpenCode v1** — SQLite legacy tables (`session`, `message`) and/or the JSON tree under `storage/session`, `storage/message`, and `storage/project`
 
-Upgraded installations often contain both formats. Both are read, then sessions and messages are deduplicated by ID so nothing is counted twice.
+Upgraded installations often contain both formats. JSON stores and databases are merged and deduplicated by ID. Inside a database, the legacy `session`/`message` tables are read only when the v2 tables are absent, because the current OpenCode release ignores them after an upgrade.
 
 ### Automatic discovery
 
@@ -116,11 +116,11 @@ OPENCODE_DB=/path/to/custom.db oc-wrapped
 
 ### Where the numbers come from
 
-Message-level usage is the source of truth for tokens and cost. Only `user` and `assistant` messages are counted; v2 event rows (`system`, `synthetic`, `idle`, agent/model switches, compaction) are excluded. If a session has no messages carrying usage (common in some v2 databases), its session-level totals are used once, as a whole. Session and message totals are never added together.
+The totals follow OpenCode's own statistics command (v2.4.3). Only `user` and `assistant` messages are counted; v2 event rows (`system`, `synthetic`, `idle`, agent/model switches, compaction) are not messages. Prompts are root-session user messages; steps are assistant messages, including subagents. Tokens are the five recorded fields (input, output, reasoning, cache read, cache write). Cost is the cost recorded on those messages plus compaction usage events — never estimated from model prices. Messages copied into a fork before the fork existed are ignored.
 
 ### Diagnostics
 
-Run with `--debug` to print the operating system, detected storage format and schema version, the OpenCode version recorded on sessions, the selected data directory and database, every path checked with its status, user/assistant message counts, whether usage came from messages or session fallbacks, and any warnings. Message contents are never printed.
+Run with `--debug` to print the operating system, detected storage format and schema version, the OpenCode version recorded on sessions, the selected data directory and database, every path checked with its status, user/assistant message counts, and any warnings. Message contents are never printed.
 
 ## Troubleshooting
 

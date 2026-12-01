@@ -2,8 +2,13 @@
 //
 // v2 installations store sessions in `session_v2` and messages in
 // `session_message`. Databases that were upgraded from v1 also keep the legacy
-// `session` / `message` tables. Both are read and merged by message id, with v2
-// winning, so an upgraded installation is never counted twice.
+// `session` / `message` tables, but the official statistics command ignores
+// them once `session_message` exists: reading both would count upgraded rows
+// twice or include rows the current release no longer sees.
+//
+// Recorded compaction usage lives in the `event` table. Only
+// `session.usage.recorded.1` events with `source = "compaction"` are part of
+// the official totals; title and generate events are not.
 
 import { Database } from "bun:sqlite";
 import type {
@@ -13,12 +18,14 @@ import type {
   SessionData,
   SessionModel,
   TokenCounts,
+  UsageEvent,
 } from "../types";
 import { errorMessage } from "./io";
 
 type Row = Record<string, unknown>;
 
 const USER_FACING_TYPES = new Set(["user", "assistant"]);
+const COMPACTION_USAGE_TYPE = "session.usage.recorded.1";
 
 function asRecord(value: unknown): Row | null {
   return value && typeof value === "object" ? (value as Row) : null;
@@ -82,7 +89,8 @@ function readModel(value: unknown): SessionModel | undefined {
   if (!model) return undefined;
   const id = text(model.id) ?? text(model.modelID);
   const providerID = text(model.providerID);
-  return id && providerID ? { id, providerID } : undefined;
+  const variant = text(model.variant);
+  return id && providerID ? { id, providerID, variant } : undefined;
 }
 
 function readMessageModel(data: Row): SessionModel | undefined {
@@ -116,6 +124,7 @@ function sessionFromRow(row: Row): SessionData | null {
     directory: text(row.directory) ?? "",
     title: text(row.title) ?? "",
     parentID: text(row.parent_id) ?? text(row.parentID),
+    forkSessionID: text(row.fork_session_id) ?? text(row.forkSessionID),
     model: readModel(row.model),
     time: {
       created,
@@ -154,11 +163,35 @@ function messageFromRow(row: Row): MessageData | null {
     parentID: text(data.parentID),
     modelID: model?.id ?? text(data.modelID),
     providerID: model?.providerID ?? text(data.providerID),
+    variant: model?.variant,
     mode: text(data.mode),
     agent: text(data.agent),
     cost: number(data.cost),
     tokens: readTokens(data.tokens),
     finish: text(data.finish),
+  };
+}
+
+function usageEventFromRow(row: Row): UsageEvent | null {
+  const data = asRecord(parseJson(row.data));
+  if (!data) return null;
+  const source = text(data.source);
+  const created = number(row.created);
+  if (!source || created === undefined) return null;
+  const cost = number(data.cost) ?? 0;
+  const tokens = readTokens(data.tokens);
+  if (cost === 0 && !tokens) return null;
+  return {
+    sessionID: text(row.aggregate_id) ?? text(row.sessionID),
+    source,
+    cost,
+    tokens: tokens ?? {
+      input: 0,
+      output: 0,
+      reasoning: 0,
+      cache: { read: 0, write: 0 },
+    },
+    time: created,
   };
 }
 
@@ -193,6 +226,7 @@ export async function readDatabase(dbPath: string, year?: number): Promise<RawSt
     sessions: [],
     messages: [],
     projects: [],
+    usageEvents: [],
     ignoredEvents: 0,
     notes: [],
   };
@@ -246,9 +280,14 @@ export async function readDatabase(dbPath: string, year?: number): Promise<RawSt
         : "select count(*) as count from session_message where type not in ('user', 'assistant')";
       const ignored = query(db, countSql, bounds ?? [])[0]?.count;
       store.ignoredEvents = number(ignored) ?? 0;
-    }
 
-    if (tables.has("message")) {
+      if (tables.has("message")) {
+        const legacyCount = query(db, "select count(*) as count from message", [])[0]?.count;
+        if ((number(legacyCount) ?? 0) > 0) {
+          store.notes.push("Ignored legacy message table; session_message is present");
+        }
+      }
+    } else if (tables.has("message")) {
       const sql = bounds
         ? "select * from message where time_created >= ? and time_created < ?"
         : "select * from message";
@@ -259,7 +298,7 @@ export async function readDatabase(dbPath: string, year?: number): Promise<RawSt
           continue;
         }
         if (!USER_FACING_TYPES.has(message.role)) {
-          if (!tables.has("session_message")) store.ignoredEvents++;
+          store.ignoredEvents++;
           continue;
         }
         if (!messages.has(message.id)) messages.set(message.id, message);
@@ -269,6 +308,17 @@ export async function readDatabase(dbPath: string, year?: number): Promise<RawSt
     store.messages = [...messages.values()];
     if (skipped > 0) {
       store.notes.push(`Skipped ${skipped} malformed message record(s) in database`);
+    }
+
+    if (tables.has("event")) {
+      const sql = bounds
+        ? "select aggregate_id, type, data, created from event where type = ? and json_extract(data, '$.source') = 'compaction' and created >= ? and created < ?"
+        : "select aggregate_id, type, data, created from event where type = ? and json_extract(data, '$.source') = 'compaction'";
+      const params = bounds ? [COMPACTION_USAGE_TYPE, bounds[0], bounds[1]] : [COMPACTION_USAGE_TYPE];
+      for (const row of query(db, sql, params)) {
+        const event = usageEventFromRow(row);
+        if (event) store.usageEvents.push(event);
+      }
     }
 
     if (tables.has("project")) {

@@ -72,7 +72,8 @@ function sessionFromFile(value: unknown, fallbackId: string): SessionData | null
     directory: text(raw.directory) ?? "",
     title: text(raw.title) ?? "",
     parentID: text(raw.parentID) ?? text(raw.parent_id),
-    model: modelID && providerID ? { id: modelID, providerID } : undefined,
+    forkSessionID: text(raw.forkSessionID) ?? text(raw.fork_session_id),
+    model: modelID && providerID ? { id: modelID, providerID, variant: text(model?.variant) } : undefined,
     time: { created, updated: number(time?.updated) ?? created },
     summary: summary
       ? {
@@ -112,6 +113,7 @@ function messageFromFile(
     parentID: text(raw.parentID),
     modelID,
     providerID,
+    variant: text(model?.variant),
     mode: text(raw.mode),
     agent: text(raw.agent),
     cost: number(raw.cost),
@@ -157,6 +159,7 @@ export async function readLegacyFiles(
     sessions: [],
     messages: [],
     projects: [],
+    usageEvents: [],
     ignoredEvents: 0,
     notes: [],
   };

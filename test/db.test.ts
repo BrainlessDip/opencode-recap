@@ -36,6 +36,14 @@ describe("SQLite reader", () => {
       ],
       projects: [{ id: "p1" }],
       ignoredTypes: ["system", "idle", "synthetic"],
+      usageEvents: [
+        {
+          sessionID: "s1",
+          created: timestamp(2025, 4, 2),
+          cost: 0.1,
+          tokens: tokens(3, 4),
+        },
+      ],
     });
 
     const store = await readDatabase(path, 2025);
@@ -58,6 +66,13 @@ describe("SQLite reader", () => {
 
     expect(store.projects).toHaveLength(1);
     expect(store.ignoredEvents).toBe(3);
+    expect(store.usageEvents).toHaveLength(1);
+    expect(store.usageEvents[0]).toMatchObject({
+      sessionID: "s1",
+      source: "compaction",
+      cost: 0.1,
+      tokens: { input: 3, output: 4 },
+    });
   });
 
   test("reads the legacy session/message tables", async () => {
@@ -118,6 +133,7 @@ describe("SQLite reader", () => {
     expect(store.sessions).toHaveLength(1);
     expect(store.sessions[0]?.title).toBe("v2 title");
     expect(store.messages).toHaveLength(1);
+    expect(store.notes.some((note) => note.includes("Ignored legacy message table"))).toBe(true);
   });
 
   test("filters messages by year and keeps sessions across years", async () => {
@@ -142,6 +158,7 @@ describe("SQLite reader", () => {
   test("skips malformed legacy records without failing the read", async () => {
     const path = dbPath();
     createDatabase(path, {
+      v2: false,
       legacyMessages: [
         { id: "good", sessionID: "s1", created: timestamp(2025), tokens: tokens(1, 1) },
       ],

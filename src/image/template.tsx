@@ -373,31 +373,6 @@ function RankingItemRow({ rank, name, logoUrl }: RankingItemRowProps) {
 }
 
 function StatsGrid({ stats }: { stats: OpenCodeStats }) {
-  const totalCombinedCost = stats.zenCost + stats.estimatedCost;
-  const isEstimated = stats.estimatedCost > 0;
-
-  const costLabel = isEstimated ? "Est. Cost" : "Total Cost";
-  let costValue: React.ReactNode;
-
-  if (isEstimated && stats.zenCost > 0) {
-    costValue = (
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: spacing[1] }}>
-        <span>{formatCost(totalCombinedCost)}</span>
-        <span
-          style={{
-            fontSize: typography.size.lg,
-            fontWeight: typography.weight.medium,
-            color: colors.accent.primary,
-          }}
-        >
-          {formatCost(stats.zenCost)} Zen
-        </span>
-      </div>
-    );
-  } else {
-    costValue = formatCost(totalCombinedCost);
-  }
-
   return (
     <div
       style={{
@@ -410,14 +385,14 @@ function StatsGrid({ stats }: { stats: OpenCodeStats }) {
       <div style={{ display: "flex", flexDirection: "column", gap: spacing[5] }}>
         <div style={{ display: "flex", gap: spacing[5] }}>
           <StatBox label="Sessions" value={formatNumber(stats.totalSessions)} />
-          <StatBox label="Messages" value={formatNumber(stats.totalMessages)} />
+          <StatBox label="Steps" value={formatNumber(stats.totalSteps)} />
           <StatBox label="Total Tokens" value={formatNumber(stats.totalTokens)} />
         </div>
 
         <div style={{ display: "flex", gap: spacing[5] }}>
           <StatBox label="Projects" value={formatNumber(stats.totalProjects)} />
           <StatBox label="Streak" value={`${stats.maxStreak}d`} />
-          <StatBox label={costLabel} value={costValue} />
+          <StatBox label="Cost" value={formatCost(stats.totalCost)} />
         </div>
       </div>
     </div>

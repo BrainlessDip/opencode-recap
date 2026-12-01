@@ -1,184 +1,240 @@
 import type {
   CollectedData,
+  MessageData,
   OpenCodeStats,
   ModelStats,
   ProviderStats,
+  SessionData,
   TokenCounts,
+  UsageEvent,
   WeekdayActivity,
 } from "./types";
 import { collectData } from "./storage";
-import { fetchModelsData, getModelDisplayName, getModelProvider, getProviderDisplayName, getModelPricing, type ModelCost } from "./models";
+import { fetchModelsData, getModelDisplayName, getProviderDisplayName } from "./models";
+
+interface ModelUsage {
+  providerID: string;
+  modelID: string;
+  variant?: string;
+  steps: number;
+  tokens: number;
+  cost: number;
+}
+
+interface ProviderUsage {
+  steps: number;
+  tokens: number;
+  cost: number;
+}
+
+const TOP_LIMIT = 3;
 
 export async function calculateStats(year: number, data?: CollectedData): Promise<OpenCodeStats> {
   const [, collected] = await Promise.all([
     fetchModelsData(),
     data ? Promise.resolve(data) : collectData(year),
   ]);
-  const allSessions = collected.sessions;
-  const messages = collected.messages;
-  const projects = collected.projects;
+  return computeStats(year, collected);
+}
 
-  const sessions = allSessions.filter((s) => new Date(s.time.created).getFullYear() === year);
+/**
+ * Aggregates normalized records exactly like `packages/core/src/session/stats.ts`
+ * in OpenCode v2.4.3: tokens from assistant messages (five fields), cost from
+ * recorded message cost plus compaction usage events, counts from message rows.
+ */
+export function computeStats(year: number, collected: CollectedData): OpenCodeStats {
+  const sessionsByID = new Map(collected.sessions.map((session) => [session.id, session]));
+  const from = new Date(year, 0, 1).getTime();
+  const to = new Date(year + 1, 0, 1).getTime();
 
-  // Find first session date (ever, not just this year)
-  // Guard against empty sessions array - Math.min() returns Infinity with no arguments
-  let firstSessionDate: Date;
-  let daysSinceFirstSession: number;
-
-  if (allSessions.length === 0) {
-    firstSessionDate = new Date();
-    daysSinceFirstSession = 0;
-  } else {
-    const firstSessionTimestamp = Math.min(...allSessions.map((s) => s.time.created));
-    firstSessionDate = new Date(firstSessionTimestamp);
-    daysSinceFirstSession = Math.floor((Date.now() - firstSessionTimestamp) / (1000 * 60 * 60 * 24));
-  }
-
-  const totalSessions = sessions.length;
-  const totalMessages = messages.length;
-  const totalProjects = projects.length;
-
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
-  let zenCost = 0;
-  let estimatedCost = 0;
-  const modelCounts = new Map<string, number>();
-  const providerCounts = new Map<string, number>();
+  const rootSessions = new Set<string>();
+  const subagentSessions = new Set<string>();
+  const modelUsage = new Map<string, ModelUsage>();
+  const providerUsage = new Map<string, ProviderUsage>();
   const dailyActivity = new Map<string, number>();
   const weekdayCounts: [number, number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0, 0];
 
-  for (const message of messages) {
-    if (message.tokens) {
-      totalInputTokens += message.tokens.input || 0;
-      totalOutputTokens += message.tokens.output || 0;
+  let totalPrompts = 0;
+  let totalSteps = 0;
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let totalReasoningTokens = 0;
+  let totalCacheReadTokens = 0;
+  let totalCacheWriteTokens = 0;
+  let totalCost = 0;
+
+  for (const message of collected.messages) {
+    if (message.time.created < from || message.time.created >= to) continue;
+
+    const session = sessionsByID.get(message.sessionID);
+    if (isForkCopy(session, message)) continue;
+
+    const isRoot = !session?.parentID;
+    if (isRoot) rootSessions.add(message.sessionID);
+    else subagentSessions.add(message.sessionID);
+
+    if (message.role === "user") {
+      if (isRoot) totalPrompts++;
+      continue;
     }
 
-    if (message.providerID === "opencode" && message.cost) {
-      zenCost += message.cost;
+    totalSteps++;
+    const tokens = message.tokens;
+    if (tokens) {
+      totalInputTokens += tokens.input || 0;
+      totalOutputTokens += tokens.output || 0;
+      totalReasoningTokens += tokens.reasoning || 0;
+      totalCacheReadTokens += tokens.cache.read || 0;
+      totalCacheWriteTokens += tokens.cache.write || 0;
     }
+    totalCost += message.cost || 0;
 
-    if (message.providerID !== "opencode" && message.tokens && message.modelID) {
-      const pricing = getModelPricing(message.modelID);
-      if (pricing) {
-        estimatedCost += calculateMessageCost(message.tokens, pricing);
-      }
-    }
-
-    if (message.role === "assistant") {
-      if (message.modelID) {
-        modelCounts.set(message.modelID, (modelCounts.get(message.modelID) || 0) + 1);
-      }
-      if (message.providerID) {
-        providerCounts.set(message.providerID, (providerCounts.get(message.providerID) || 0) + 1);
-      }
-    }
-
-    // Daily activity
     const date = new Date(message.time.created);
     const dateKey = formatDateKey(date);
     dailyActivity.set(dateKey, (dailyActivity.get(dateKey) || 0) + 1);
-
-    // Weekday activity
     weekdayCounts[date.getDay()]++;
-  }
 
-  // Session-level aggregates are a fallback only: a session whose messages
-  // carry no usage data gets its own totals added atomically, exactly once.
-  const messageBackedSessions = new Set(
-    messages.filter((message) => message.tokens).map((message) => message.sessionID)
-  );
-
-  for (const session of sessions) {
-    if (messageBackedSessions.has(session.id) || !session.tokens) continue;
-    const tokens = session.tokens;
-    totalInputTokens += tokens.input || 0;
-    totalOutputTokens += tokens.output || 0;
-
-    if (session.cost && session.model) {
-      if (session.model.providerID === "opencode") {
-        zenCost += session.cost;
-      } else {
-        const pricing = getModelPricing(session.model.id);
-        if (pricing) estimatedCost += calculateMessageCost(tokens, pricing);
-      }
+    const messageTokens = tokenTotal(tokens);
+    if (message.providerID && message.modelID) {
+      const key = `${message.providerID}/${message.modelID}#${message.variant ?? ""}`;
+      const usage = modelUsage.get(key) ?? {
+        providerID: message.providerID,
+        modelID: message.modelID,
+        variant: message.variant,
+        steps: 0,
+        tokens: 0,
+        cost: 0,
+      };
+      usage.steps++;
+      usage.tokens += messageTokens;
+      usage.cost += message.cost || 0;
+      modelUsage.set(key, usage);
     }
-
-    if (session.model) {
-      modelCounts.set(session.model.id, (modelCounts.get(session.model.id) || 0) + 1);
-      providerCounts.set(
-        session.model.providerID,
-        (providerCounts.get(session.model.providerID) || 0) + 1
-      );
+    if (message.providerID) {
+      const usage = providerUsage.get(message.providerID) ?? { steps: 0, tokens: 0, cost: 0 };
+      usage.steps++;
+      usage.tokens += messageTokens;
+      usage.cost += message.cost || 0;
+      providerUsage.set(message.providerID, usage);
     }
   }
 
-  const totalTokens = totalInputTokens + totalOutputTokens;
+  for (const event of collected.usageEvents ?? []) {
+    if (event.source !== "compaction") continue;
+    if (event.time < from || event.time >= to) continue;
+    addUsage(event, (tokens) => {
+      totalInputTokens += tokens.input || 0;
+      totalOutputTokens += tokens.output || 0;
+      totalReasoningTokens += tokens.reasoning || 0;
+      totalCacheReadTokens += tokens.cache.read || 0;
+      totalCacheWriteTokens += tokens.cache.write || 0;
+    });
+    totalCost += event.cost || 0;
+  }
 
-  const topModels: ModelStats[] = Array.from(modelCounts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([id, count]) => ({
-      id,
-      name: getModelDisplayName(id),
-      providerId: getModelProvider(id),
-      count,
-      percentage: 0,
+  const totalTokens =
+    totalInputTokens +
+    totalOutputTokens +
+    totalReasoningTokens +
+    totalCacheReadTokens +
+    totalCacheWriteTokens;
+  const cachedInput = totalInputTokens + totalCacheReadTokens + totalCacheWriteTokens;
+  const cachedInputPercent =
+    cachedInput === 0 ? 0 : (totalCacheReadTokens / cachedInput) * 100;
+
+  const topModels: ModelStats[] = [...modelUsage.values()]
+    .sort((a, b) => b.tokens - a.tokens || b.steps - a.steps)
+    .slice(0, TOP_LIMIT)
+    .map((usage) => ({
+      id: `${usage.providerID}/${usage.modelID}#${usage.variant ?? ""}`,
+      name: getModelDisplayName(usage.modelID),
+      providerId: usage.providerID,
+      steps: usage.steps,
+      tokens: usage.tokens,
+      cost: usage.cost,
     }));
 
-  const topProviders: ProviderStats[] = Array.from(providerCounts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([id, count]) => ({
+  const topProviders: ProviderStats[] = [...providerUsage.entries()]
+    .sort((a, b) => b[1].tokens - a[1].tokens || b[1].steps - a[1].steps)
+    .slice(0, TOP_LIMIT)
+    .map(([id, usage]) => ({
       id,
       name: getProviderDisplayName(id),
-      count,
-      percentage: 0,
+      steps: usage.steps,
+      tokens: usage.tokens,
+      cost: usage.cost,
     }));
 
   const { maxStreak, currentStreak, maxStreakDays } = calculateStreaks(dailyActivity, year);
 
-  const mostActiveDay = findMostActiveDay(dailyActivity);
-  const weekdayActivity = buildWeekdayActivity(weekdayCounts);
-
   return {
     year,
     diagnostics: collected.diagnostics,
-    firstSessionDate,
-    daysSinceFirstSession,
-    totalSessions,
-    totalMessages,
-    totalProjects,
+    ...firstSession(collected),
+    totalSessions: rootSessions.size,
+    totalSubagents: subagentSessions.size,
+    totalPrompts,
+    totalSteps,
+    totalMessages: totalPrompts + totalSteps,
+    totalProjects: collected.projects.length,
+    totalActiveDays: dailyActivity.size,
     totalInputTokens,
     totalOutputTokens,
+    totalReasoningTokens,
+    totalCacheReadTokens,
+    totalCacheWriteTokens,
     totalTokens,
-    zenCost,
-    estimatedCost,
+    cachedInputPercent,
+    totalCost,
     topModels,
     topProviders,
     maxStreak,
     currentStreak,
     maxStreakDays,
     dailyActivity,
-    mostActiveDay,
-    weekdayActivity,
+    mostActiveDay: findMostActiveDay(dailyActivity),
+    weekdayActivity: buildWeekdayActivity(weekdayCounts),
   };
 }
 
-function calculateMessageCost(tokens: TokenCounts, pricing: ModelCost): number {
-  const MILLION = 1_000_000;
+function isForkCopy(session: SessionData | undefined, message: MessageData): boolean {
+  return Boolean(
+    session?.forkSessionID && message.time.created < session.time.created
+  );
+}
 
-  let cost = 0;
-  cost += (tokens.input * pricing.input) / MILLION;
-  cost += (tokens.output * pricing.output) / MILLION;
+function addUsage(event: UsageEvent, add: (tokens: TokenCounts) => void): void {
+  if (event.tokens) add(event.tokens);
+}
 
-  if (pricing.cacheRead && tokens.cache.read) {
-    cost += (tokens.cache.read * pricing.cacheRead) / MILLION;
+function tokenTotal(tokens: TokenCounts | undefined): number {
+  if (!tokens) return 0;
+  return (
+    (tokens.input || 0) +
+    (tokens.output || 0) +
+    (tokens.reasoning || 0) +
+    (tokens.cache.read || 0) +
+    (tokens.cache.write || 0)
+  );
+}
+
+function firstSession(collected: CollectedData): { firstSessionDate: Date; daysSinceFirstSession: number } {
+  let first: number | null = null;
+  for (const session of collected.sessions) {
+    if (first === null || session.time.created < first) first = session.time.created;
   }
-  if (pricing.cacheWrite && tokens.cache.write) {
-    cost += (tokens.cache.write * pricing.cacheWrite) / MILLION;
+  if (first === null) {
+    for (const message of collected.messages) {
+      if (first === null || message.time.created < first) first = message.time.created;
+    }
   }
-
-  return cost;
+  if (first === null) {
+    return { firstSessionDate: new Date(), daysSinceFirstSession: 0 };
+  }
+  return {
+    firstSessionDate: new Date(first),
+    daysSinceFirstSession: Math.max(0, Math.floor((Date.now() - first) / (1000 * 60 * 60 * 24))),
+  };
 }
 
 function formatDateKey(date: Date): string {
@@ -192,7 +248,6 @@ function calculateStreaks(
   dailyActivity: Map<string, number>,
   year: number
 ): { maxStreak: number; currentStreak: number; maxStreakDays: Set<string> } {
-  // Get all active dates sorted
   const activeDates = Array.from(dailyActivity.keys())
     .filter((date) => date.startsWith(String(year)))
     .sort();
@@ -210,10 +265,7 @@ function calculateStreaks(
   for (let i = 1; i < activeDates.length; i++) {
     const prevDate = new Date(activeDates[i - 1]);
     const currDate = new Date(activeDates[i]);
-
-    // Calculate difference in days
-    const diffTime = currDate.getTime() - prevDate.getTime();
-    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+    const diffDays = Math.round((currDate.getTime() - prevDate.getTime()) / (1000 * 60 * 60 * 24));
 
     if (diffDays === 1) {
       tempStreak++;
@@ -228,16 +280,13 @@ function calculateStreaks(
     }
   }
 
-  // Build the set of max streak days
   const maxStreakDays = new Set<string>();
   for (let i = maxStreakStart; i <= maxStreakEnd; i++) {
     maxStreakDays.add(activeDates[i]);
   }
 
-  // Calculate current streak (from today or yesterday backwards)
   const today = formatDateKey(new Date());
   const yesterday = formatDateKey(new Date(Date.now() - 24 * 60 * 60 * 1000));
-
   const currentStreak = dailyActivity.has(today)
     ? countStreakBackwards(dailyActivity, new Date())
     : dailyActivity.has(yesterday)
@@ -247,7 +296,6 @@ function calculateStreaks(
   return { maxStreak, currentStreak, maxStreakDays };
 }
 
-/** Count consecutive days with activity going backwards from startDate (inclusive) */
 function countStreakBackwards(dailyActivity: Map<string, number>, startDate: Date): number {
   let streak = 1;
   let checkDate = new Date(startDate);
@@ -264,10 +312,10 @@ function countStreakBackwards(dailyActivity: Map<string, number>, startDate: Dat
   return streak;
 }
 
-function findMostActiveDay(dailyActivity: Map<string, number>): { date: string; count: number; formattedDate: string } | null {
-  if (dailyActivity.size === 0) {
-    return null;
-  }
+function findMostActiveDay(
+  dailyActivity: Map<string, number>
+): { date: string; count: number; formattedDate: string } | null {
+  if (dailyActivity.size === 0) return null;
 
   let maxDate = "";
   let maxCount = 0;
@@ -279,24 +327,21 @@ function findMostActiveDay(dailyActivity: Map<string, number>): { date: string; 
     }
   }
 
-  if (!maxDate) {
-    return null;
-  }
+  if (!maxDate) return null;
 
-  // Parse date string (YYYY-MM-DD) and format as "Mon D"
-  const [year, month, day] = maxDate.split("-").map(Number);
-  const dateObj = new Date(year, month - 1, day);
+  const [, month, day] = maxDate.split("-").map(Number);
   const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const formattedDate = `${monthNames[dateObj.getMonth()]} ${dateObj.getDate()}`;
 
   return {
     date: maxDate,
     count: maxCount,
-    formattedDate,
+    formattedDate: `${monthNames[month - 1]} ${day}`,
   };
 }
 
-function buildWeekdayActivity(counts: [number, number, number, number, number, number, number]): WeekdayActivity {
+function buildWeekdayActivity(
+  counts: [number, number, number, number, number, number, number]
+): WeekdayActivity {
   const WEEKDAY_NAMES_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
   let mostActiveDay = 0;

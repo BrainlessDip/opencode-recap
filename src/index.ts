@@ -11,6 +11,7 @@ import { displayInTerminal, getTerminalName } from "./terminal/display";
 import { copyImageToClipboard } from "./clipboard";
 import { isWrappedAvailable } from "./utils/dates";
 import { formatNumber } from "./utils/format";
+import { buildSummaryLines } from "./summary";
 import { detectInstalledAgents, displayAgentSuggestions } from "./agents";
 import type { OpenCodeStats, StorageDiagnostics } from "./types";
 
@@ -92,7 +93,7 @@ async function main() {
     p.note(formatDiagnostics(stats.diagnostics), "Storage diagnostics");
   }
 
-  if (stats.totalSessions === 0) {
+  if (stats.totalPrompts === 0 && stats.totalSteps === 0) {
     spinner.stop("No data found");
     p.cancel(storageProblemMessage(stats.diagnostics, requestedYear, values.debug === true));
     process.exit(exitCodeFor(stats.diagnostics));
@@ -101,18 +102,7 @@ async function main() {
   spinner.stop("Found your stats!");
 
   // Display summary
-  const summaryLines = [
-    `Sessions:      ${formatNumber(stats.totalSessions)}`,
-    `Messages:      ${formatNumber(stats.totalMessages)}`,
-    `Total Tokens:  ${formatNumber(stats.totalTokens)}`,
-    `Projects:      ${formatNumber(stats.totalProjects)}`,
-    `Streak:        ${stats.maxStreak} days`,
-    stats.zenCost > 0 && `Zen Cost:      $${stats.zenCost.toFixed(2)}`,
-    stats.estimatedCost > 0 && `Est. Cost:     ~$${stats.estimatedCost.toFixed(2)}`,
-    stats.mostActiveDay && `Most Active:   ${stats.mostActiveDay.formattedDate}`,
-  ];
-
-  p.note(summaryLines.join("\n"), `Your ${requestedYear} in OpenCode`);
+  p.note(buildSummaryLines(stats).join("\n"), `Your ${requestedYear} in OpenCode`);
 
   // Generate image
   spinner.start("Generating your wrapped image...");
@@ -192,7 +182,7 @@ function generateTweetUrl(stats: OpenCodeStats): string {
     `my ${stats.year} opencode wrapped:`,
     ``,
     `${formatNumber(stats.totalSessions)} sessions`,
-    `${formatNumber(stats.totalMessages)} messages`,
+    `${formatNumber(stats.totalSteps)} steps`,
     `${formatNumber(stats.totalTokens)} tokens`,
     `${stats.maxStreak} day streak`,
     ``,
@@ -263,7 +253,6 @@ function formatDiagnostics(diagnostics: StorageDiagnostics): string {
     `Messages:      ${diagnostics.counts.messages} (${diagnostics.counts.userMessages} user, ${diagnostics.counts.assistantMessages} assistant)`,
     `Projects:      ${diagnostics.counts.projects}`,
     `Ignored events:${diagnostics.counts.ignoredEvents}`,
-    `Session fallback: ${diagnostics.fallbackSessions}`,
     `Tokens from:   ${diagnostics.aggregation}`,
   ];
   if (diagnostics.reason) lines.push(`Reason:        ${diagnostics.reason}`);

@@ -13,6 +13,7 @@ export interface TokenCounts {
 export interface SessionModel {
   id: string;
   providerID: string;
+  variant?: string;
 }
 
 export interface SessionData {
@@ -22,6 +23,7 @@ export interface SessionData {
   directory: string;
   title: string;
   parentID?: string;
+  forkSessionID?: string;
   model?: SessionModel;
   time: {
     created: number;
@@ -32,8 +34,8 @@ export interface SessionData {
     deletions: number;
     files: number;
   };
-  // Session-level usage. Present in the v2 database; used only as a fallback
-  // when a session has no token-bearing messages.
+  // Session-level usage. The official statistics command does not read these;
+  // they are kept for diagnostics only.
   cost?: number;
   tokens?: TokenCounts;
 }
@@ -49,11 +51,21 @@ export interface MessageData {
   parentID?: string;
   modelID?: string;
   providerID?: string;
+  variant?: string;
   mode?: string;
   agent?: string;
   cost?: number;
   tokens?: TokenCounts;
   finish?: string;
+}
+
+/** Recorded usage that is not attached to a user or assistant message. */
+export interface UsageEvent {
+  sessionID?: string;
+  source: string;
+  cost: number;
+  tokens: TokenCounts;
+  time: number;
 }
 
 export interface ProjectData {
@@ -85,7 +97,7 @@ export interface CheckedPath {
   detail?: string;
 }
 
-export type AggregationSource = "message" | "mixed" | "session-fallback";
+export type AggregationSource = "message";
 
 export interface StorageCounts {
   sessions: number;
@@ -106,8 +118,6 @@ export interface StorageDiagnostics {
   schemaVersion: string | null;
   /** Highest OpenCode version recorded on a session, when available. */
   opencodeVersion: string | null;
-  /** Sessions in scope that had to use session-level totals. */
-  fallbackSessions: number;
   checked: CheckedPath[];
   counts: StorageCounts;
   aggregation: AggregationSource;
@@ -125,6 +135,7 @@ export interface RawStore {
   sessions: SessionData[];
   messages: MessageData[];
   projects: ProjectData[];
+  usageEvents: UsageEvent[];
   ignoredEvents: number;
   notes: string[];
 }
@@ -133,6 +144,7 @@ export interface CollectedData {
   sessions: SessionData[];
   messages: MessageData[];
   projects: ProjectData[];
+  usageEvents: UsageEvent[];
   diagnostics: StorageDiagnostics;
 }
 
@@ -140,15 +152,17 @@ export interface ModelStats {
   id: string;
   name: string;
   providerId: string;
-  count: number;
-  percentage: number;
+  steps: number;
+  tokens: number;
+  cost: number;
 }
 
 export interface ProviderStats {
   id: string;
   name: string;
-  count: number;
-  percentage: number;
+  steps: number;
+  tokens: number;
+  cost: number;
 }
 
 export interface OpenCodeStats {
@@ -161,25 +175,30 @@ export interface OpenCodeStats {
   firstSessionDate: Date;
   daysSinceFirstSession: number;
 
-  // Counts
+  // Counts, matching the official statistics semantics
   totalSessions: number;
+  totalSubagents: number;
+  totalPrompts: number;
+  totalSteps: number;
+  /** Prompts plus assistant steps. */
   totalMessages: number;
   totalProjects: number;
+  totalActiveDays: number;
 
   // Tokens
   totalInputTokens: number;
   totalOutputTokens: number;
+  totalReasoningTokens: number;
+  totalCacheReadTokens: number;
+  totalCacheWriteTokens: number;
   totalTokens: number;
+  cachedInputPercent: number;
 
-  // Cost (only from OpenCode Zen provider)
-  zenCost: number;
-  // Cost from all other providers combined
-  estimatedCost: number;
+  // Recorded cost only, never estimated from model pricing
+  totalCost: number;
 
-  // Models (sorted by usage)
+  // Models and providers (sorted by total tokens)
   topModels: ModelStats[];
-
-  // Providers (sorted by usage)
   topProviders: ProviderStats[];
 
   // Streak
@@ -187,8 +206,8 @@ export interface OpenCodeStats {
   currentStreak: number;
   maxStreakDays: Set<string>; // Days that form the max streak (for heatmap highlighting)
 
-  // Activity heatmap (for the year)
-  dailyActivity: Map<string, number>; // "2025-01-15" -> count
+  // Activity heatmap (assistant steps only, for the year)
+  dailyActivity: Map<string, number>; // "2025-01-15" -> steps
 
   // Most active day
   mostActiveDay: {

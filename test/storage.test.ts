@@ -65,20 +65,6 @@ describe("collection and merging", () => {
     expect(data.diagnostics.counts.sessions).toBe(0);
   });
 
-  test("reports session-level aggregation when no messages carry usage", async () => {
-    const dir = join(tempDir(), "opencode");
-    mkdirSync(dir, { recursive: true });
-    createDatabase(join(dir, "opencode.db"), {
-      sessions: [{ id: "s1", created: timestamp(2025), tokens: tokens(10, 5) }],
-    });
-
-    const detection = await detectStorage(envFor(dir));
-    const data = await collectWithDetection(detection, 2025);
-
-    expect(data.diagnostics.aggregation).toBe("session-fallback");
-    expect(data.diagnostics.fallbackSessions).toBe(1);
-  });
-
   test("counts only user and assistant messages, excluding v2 event types", async () => {
     const dir = join(tempDir(), "opencode");
     mkdirSync(dir, { recursive: true });
@@ -100,20 +86,17 @@ describe("collection and merging", () => {
     expect(data.messages).toHaveLength(2);
   });
 
-  test("reports mixed aggregation when only some sessions have messages", async () => {
+  test("collects compaction usage events from the event table", async () => {
     const dir = join(tempDir(), "opencode");
     mkdirSync(dir, { recursive: true });
     createDatabase(join(dir, "opencode.db"), {
-      sessions: [
-        { id: "with-message", created: timestamp(2025), tokens: tokens(10, 5) },
-        { id: "without-message", created: timestamp(2025), tokens: tokens(20, 6) },
-      ],
-      messages: [
+      sessions: [{ id: "s1", created: timestamp(2025) }],
+      usageEvents: [
         {
-          id: "m1",
-          sessionID: "with-message",
+          sessionID: "s1",
           created: timestamp(2025),
-          tokens: tokens(1, 1),
+          cost: 0.2,
+          tokens: tokens(10, 20),
         },
       ],
     });
@@ -121,6 +104,7 @@ describe("collection and merging", () => {
     const detection = await detectStorage(envFor(dir));
     const data = await collectWithDetection(detection, 2025);
 
-    expect(data.diagnostics.aggregation).toBe("mixed");
+    expect(data.usageEvents).toHaveLength(1);
+    expect(data.usageEvents[0]?.tokens.input).toBe(10);
   });
 });

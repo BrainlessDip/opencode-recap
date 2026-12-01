@@ -2,7 +2,6 @@
 // merge into one deduplicated dataset, and report what was found.
 
 import type {
-  AggregationSource,
   CollectedData,
   MessageData,
   ProjectData,
@@ -10,6 +9,7 @@ import type {
   SessionData,
   StorageCounts,
   StorageDiagnostics,
+  UsageEvent,
 } from "../types";
 import { detectStorage, type DetectionResult } from "./detect";
 import { readDatabase } from "./db";
@@ -19,6 +19,7 @@ interface MergedStore {
   sessions: SessionData[];
   messages: MessageData[];
   projects: ProjectData[];
+  usageEvents: UsageEvent[];
   ignoredEvents: number;
   notes: string[];
 }
@@ -27,6 +28,7 @@ function mergeStores(stores: RawStore[]): MergedStore {
   const sessions = new Map<string, SessionData>();
   const messages = new Map<string, MessageData>();
   const projects = new Map<string, ProjectData>();
+  const usageEvents: UsageEvent[] = [];
   const notes: string[] = [];
   let ignoredEvents = 0;
 
@@ -40,6 +42,7 @@ function mergeStores(stores: RawStore[]): MergedStore {
     for (const project of store.projects) {
       if (!projects.has(project.id)) projects.set(project.id, project);
     }
+    usageEvents.push(...store.usageEvents);
     ignoredEvents += store.ignoredEvents;
     notes.push(...store.notes);
   }
@@ -48,39 +51,10 @@ function mergeStores(stores: RawStore[]): MergedStore {
     sessions: [...sessions.values()],
     messages: [...messages.values()],
     projects: [...projects.values()],
+    usageEvents,
     ignoredEvents,
     notes: [...new Set(notes)],
   };
-}
-
-function aggregationSource(
-  sessions: SessionData[],
-  messages: MessageData[],
-  year?: number
-): { source: AggregationSource; fallbackSessions: number } {
-  const withMessages = new Set(
-    messages.filter((message) => message.tokens).map((message) => message.sessionID)
-  );
-
-  const inYear =
-    year === undefined
-      ? sessions
-      : sessions.filter(
-          (session) =>
-            session.time.created >= new Date(year, 0, 1).getTime() &&
-            session.time.created < new Date(year + 1, 0, 1).getTime()
-        );
-
-  let messageBacked = 0;
-  let fallback = 0;
-  for (const session of inYear) {
-    if (withMessages.has(session.id)) messageBacked++;
-    else if (session.tokens) fallback++;
-  }
-
-  const source: AggregationSource =
-    fallback === 0 ? "message" : messageBacked === 0 ? "session-fallback" : "mixed";
-  return { source, fallbackSessions: fallback };
 }
 
 /** Highest version any session was written by; OpenCode persists no install marker. */
@@ -97,8 +71,7 @@ function latestVersion(sessions: SessionData[]): string | null {
 
 function diagnosticsFor(
   detection: DetectionResult,
-  merged: MergedStore,
-  year?: number
+  merged: MergedStore
 ): StorageDiagnostics {
   const counts: StorageCounts = {
     sessions: merged.sessions.length,
@@ -112,7 +85,6 @@ function diagnosticsFor(
   const notes = [...detection.notes, ...merged.notes];
   const reason =
     detection.reason ?? (merged.sessions.length === 0 ? "empty" : undefined);
-  const aggregation = aggregationSource(merged.sessions, merged.messages, year);
 
   return {
     found: detection.stores.length > 0,
@@ -122,10 +94,9 @@ function diagnosticsFor(
     legacyStorage: detection.legacyStorage,
     schemaVersion: detection.schemaVersion,
     opencodeVersion: latestVersion(merged.sessions),
-    fallbackSessions: aggregation.fallbackSessions,
     checked: detection.checked,
     counts,
-    aggregation: aggregation.source,
+    aggregation: "message",
     notes,
     reason,
   };
@@ -151,7 +122,8 @@ export async function collectWithDetection(
     sessions: merged.sessions,
     messages: merged.messages,
     projects: merged.projects,
-    diagnostics: diagnosticsFor(detection, merged, year),
+    usageEvents: merged.usageEvents,
+    diagnostics: diagnosticsFor(detection, merged),
   };
 }
 
