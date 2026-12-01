@@ -23,6 +23,7 @@
     "bun"
   ],
   "license": "MIT",
+  "private": true,
   "repository": {
     "type": "git",
     "url": "git+https://github.com/BrainlessDip/opencode-recap.git"
@@ -33,7 +34,7 @@
   },
   "type": "module",
   "bin": {
-    "oc-recap": "./bin/oc-recap"
+    "oc-recap": "bin/oc-recap"
   },
   "scripts": {
     "start": "bun src/index.ts",
@@ -41,7 +42,8 @@
     "test": "bun test",
     "typecheck": "tsgo --noEmit",
     "build": "bun run typecheck && bun run scripts/build.ts",
-    "publish": "bun run scripts/publish.ts",
+    "publish:npm": "bun run scripts/publish.ts",
+    "prepublishOnly": "node -e \"console.error('Refusing to publish the repository root. Use: bun run publish:npm <version>'); process.exit(1)\"",
     "release": "semantic-release",
     "clean": "rm -rf dist"
   },

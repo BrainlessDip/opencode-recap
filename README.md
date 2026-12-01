@@ -216,6 +216,16 @@ The environment variable overrides automatic discovery, so a stale or misspelled
 
 Paths are resolved with the platform's rules and the current user's home directory. The tool does not assume Unix-only locations and does not require `HOME` to be set on Windows.
 
+### "could not find its native binary"
+
+The CLI itself is a small launcher; the executable comes from a platform package such as `oc-recap-windows-x64` or `oc-recap-linux-x64`. If npm skipped optional dependencies (`--omit=optional`, an `.npmrc` with `omit=optional`, or a failed download), reinstall with them enabled:
+
+```bash
+npm install oc-recap@latest --include=optional
+```
+
+Running through `npx -y oc-recap@latest` also bypasses a stale global install. `oc-recap --debug` is not needed for this error — the message prints the exact platform package it looked for.
+
 ### No activity for a year
 
 Storage was found but the requested year has no sessions. Try another year with `--year`, or run `--debug` to confirm which data directory was read.
@@ -234,7 +244,21 @@ Tests use isolated temporary fixtures and never read, modify, or delete your rea
 
 ### Releasing
 
-Releases are automated with [semantic-release](https://semantic-release.gitbook.io). Merging [conventional commits](https://www.conventionalcommits.org) into `main` publishes the platform packages and the `oc-recap` package to npm.
+The repository root is `private: true` and must never be published. Releases go through `scripts/publish.ts`, which builds every platform package, publishes those first, and then publishes the generated `oc-recap` package whose `optionalDependencies` pin the exact same version:
+
+```bash
+bun run publish:npm 2.0.1          # real publish
+bun run publish:npm 2.0.1 --dry-run
+```
+
+[Semantic-release](https://semantic-release.gitbook.io) runs the same script for versions derived from [conventional commits](https://www.conventionalcommits.org) on `main`. It needs an `NPM_TOKEN` repository secret with publish rights on the `oc-recap` scope.
+
+After publishing, verify the graph before announcing it:
+
+```bash
+npm view oc-recap@<version> optionalDependencies
+npx -y oc-recap@<version> --version
+```
 
 ### Tech stack
 

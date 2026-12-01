@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 
 import { $ } from "bun";
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { build } from "bunup";
@@ -21,8 +22,7 @@ export const buildTargets = async (version: string) => {
   for (let i = 0; i < targets.length; i++) {
     const item = targets[i];
     const name = getTargetName(item);
-    const pkgName = name.replace(targetpackageName, pkg.name);
-    binaries[pkgName] = version;
+    binaries[name] = version;
 
     console.log(`\n📦 Building ${name}...`);
     await build(builds[i] as any);
@@ -30,9 +30,9 @@ export const buildTargets = async (version: string) => {
     await Bun.file(`dist/${name}/package.json`).write(
       JSON.stringify(
         {
-          name: pkgName,
+          name,
           version: version,
-          os: [item.os === "win32" ? "win32" : item.os],
+          os: [item.os],
           cpu: [item.arch],
           repository: pkg.repository,
         },
@@ -40,6 +40,13 @@ export const buildTargets = async (version: string) => {
         2
       )
     );
+
+    const binaryExt = item.os === "win32" ? ".exe" : "";
+    const binaryPath = path.join(dir, "dist", name, "bin", `${targetpackageName}${binaryExt}`);
+    if (!fs.existsSync(binaryPath)) {
+      throw new Error(`Build produced no binary for ${name} (expected ${binaryPath})`);
+    }
+
     console.log(`✅ ${name}`);
   }
 

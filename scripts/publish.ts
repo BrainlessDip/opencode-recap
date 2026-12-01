@@ -30,7 +30,24 @@ if (dryRun) {
 }
 
 // Build all platforms
-const binaries = await buildTargets(version);
+// The compiled binary embeds package.json, so the manifest must carry the
+// version being published before the build runs.
+const packageJsonPath = path.join(dir, "package.json");
+const originalManifest = fs.readFileSync(packageJsonPath, "utf8");
+const needsVersionSync = pkg.version !== version;
+
+if (needsVersionSync) {
+  fs.writeFileSync(packageJsonPath, `${JSON.stringify({ ...pkg, version }, null, 2)}\n`);
+}
+
+let binaries: Record<string, string>;
+try {
+  binaries = await buildTargets(version);
+} finally {
+  if (dryRun && needsVersionSync) {
+    fs.writeFileSync(packageJsonPath, originalManifest);
+  }
+}
 
 // Smoke test on current platform
 const currentPlatform = process.platform === "win32" ? "windows" : process.platform;
@@ -73,7 +90,8 @@ await Bun.file(`./dist/${targetpackageName}/package.json`).write(
       name: pkg.name,
       version,
       description: pkg.description,
-      bin: { [targetpackageName]: `./bin/${targetpackageName}` },
+      type: "module",
+      bin: { [targetpackageName]: `bin/${targetpackageName}` },
       scripts: { postinstall: "node ./postinstall.mjs" },
       optionalDependencies: binaries,
       repository: pkg.repository,
@@ -95,7 +113,7 @@ console.log("✅ Main package prepared");
 console.log("\n📤 Publishing platform packages...");
 
 for (const [name] of Object.entries(binaries)) {
-  const targetPath = path.join(dir, "dist", name.replace(pkg.name, targetpackageName));
+  const targetPath = path.join(dir, "dist", name);
 
   if (process.platform !== "win32") {
     await $`chmod -R 755 .`.cwd(targetPath);

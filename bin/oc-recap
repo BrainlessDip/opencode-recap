@@ -3,77 +3,55 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { dirname, join } from "node:path";
-import { platform as osPlatform, arch as osArch } from "node:os";
 import { fileURLToPath } from "node:url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+import { binaryName, candidatePackages, findBinaries, missingBinaryMessage } from "./resolve.mjs";
 
-function run(target) {
-  const result = spawnSync(target, process.argv.slice(2), {
-    stdio: "inherit",
-  });
-  if (result.error) {
-    console.error(result.error.message);
-    process.exit(1);
-  }
-  const code = typeof result.status === "number" ? result.status : 0;
-  process.exit(code);
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+let version = "unknown";
+try {
+  const manifest = JSON.parse(fs.readFileSync(join(__dirname, "..", "package.json"), "utf8"));
+  version = manifest.version ?? version;
+} catch {
+  // Fall back to a version-less check; resolution still works.
 }
 
-const platformMap = {
-  darwin: "darwin",
-  linux: "linux",
-  win32: "windows",
-};
-const archMap = {
-  x64: "x64",
-  arm64: "arm64",
-};
+const packages = candidatePackages(process.platform, process.arch);
+const binaries = findBinaries({
+  startDir: __dirname,
+  packages,
+  version: version === "unknown" ? undefined : version,
+  binaryName: binaryName(process.platform),
+});
 
-let platform = platformMap[osPlatform()];
-if (!platform) {
-  platform = osPlatform();
-}
-let arch = archMap[osArch()];
-if (!arch) {
-  arch = osArch();
-}
-const base = "oc-recap-" + platform + "-" + arch;
-const binary = platform === "windows" ? "oc-recap.exe" : "oc-recap";
-
-function findBinary(startDir) {
-  let current = startDir;
-  for (;;) {
-    const modules = join(current, "node_modules");
-    if (fs.existsSync(modules)) {
-      const entries = fs.readdirSync(modules);
-      for (const entry of entries) {
-        if (!entry.startsWith(base)) {
-          continue;
-        }
-        const candidate = join(modules, entry, "bin", binary);
-        if (fs.existsSync(candidate)) {
-          return candidate;
-        }
-      }
-    }
-    const parent = dirname(current);
-    if (parent === current) {
-      return;
-    }
-    current = parent;
-  }
-}
-
-const resolved = findBinary(__dirname);
-if (!resolved) {
-  console.error(
-    'It seems that your package manager failed to install the right version of the oc-recap CLI for your platform. You can try manually installing "' +
-      base +
-      '" package'
-  );
+if (binaries.length === 0) {
+  console.error(missingBinaryMessage({ platform: process.platform, arch: process.arch, version, packages }));
   process.exit(1);
 }
 
-run(resolved);
+let lastError;
+
+for (const candidate of binaries) {
+  if (process.platform !== "win32") {
+    // npm can strip the executable bit, and lifecycle scripts may be disabled.
+    try {
+      fs.chmodSync(candidate.binaryPath, 0o755);
+    } catch {
+      // spawn below reports the real failure.
+    }
+  }
+
+  const result = spawnSync(candidate.binaryPath, process.argv.slice(2), { stdio: "inherit" });
+
+  if (result.error) {
+    lastError = `${candidate.packageName}: ${result.error.message}`;
+    continue;
+  }
+
+  process.exit(typeof result.status === "number" ? result.status : 0);
+}
+
+console.error(`oc-recap v${version}: platform packages were found but none could be executed.`);
+console.error(lastError ?? "No working binary for this platform.");
+process.exit(1);
