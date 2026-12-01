@@ -266,7 +266,7 @@ async function main() {
     if (!selection) {
       console.error(`oc-recap: Unsupported platform: ${os.platform()}-${os.arch()}`);
       console.error("Please download the binary manually from:");
-      console.error("https://github.com/BrainlessDip/opencode-wrapped/releases");
+      console.error("https://github.com/BrainlessDip/opencode-recap/releases");
       process.exit(0); // Exit gracefully
     }
 
@@ -300,7 +300,7 @@ async function main() {
     }
     console.error("The optional dependency may have failed to install.");
     console.error("Please download the binary manually from:");
-    console.error("https://github.com/BrainlessDip/opencode-wrapped/releases");
+    console.error("https://github.com/BrainlessDip/opencode-recap/releases");
     process.exit(0);
   } catch (error) {
     console.error("oc-recap: Postinstall error:", error.message);

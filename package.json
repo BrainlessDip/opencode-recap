@@ -25,11 +25,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/BrainlessDip/opencode-wrapped.git"
+    "url": "git+https://github.com/BrainlessDip/opencode-recap.git"
   },
-  "homepage": "https://github.com/BrainlessDip/opencode-wrapped#readme",
+  "homepage": "https://github.com/BrainlessDip/opencode-recap#readme",
   "bugs": {
-    "url": "https://github.com/BrainlessDip/opencode-wrapped/issues"
+    "url": "https://github.com/BrainlessDip/opencode-recap/issues"
   },
   "type": "module",
   "bin": {

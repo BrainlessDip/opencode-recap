@@ -23,7 +23,7 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
-    if: github.repository == 'BrainlessDip/opencode-wrapped'
+    if: github.repository == 'BrainlessDip/opencode-recap'
 
     steps:
       - name: Checkout
