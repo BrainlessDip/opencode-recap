@@ -66,6 +66,7 @@ export interface DatabaseFixture {
   legacyMessages?: MessageFixture[];
   projects?: ProjectFixture[];
   ignoredTypes?: string[];
+  migrationId?: string;
 }
 
 const SESSION_COLUMNS = `
@@ -133,6 +134,17 @@ export function createDatabase(path: string, fixture: DatabaseFixture = {}): str
       time_initialized integer
     )`
   );
+
+  if (fixture.migrationId) {
+    db.run(
+      `create table if not exists migration (id text primary key, time_completed integer not null)`
+    );
+    db.run(
+      `insert into migration (id, time_completed) values (?, ?)`,
+      fixture.migrationId,
+      timestamp(2025)
+    );
+  }
 
   const sessionTable = fixture.v2 === false ? "session" : "session_v2";
   for (const session of fixture.sessions ?? []) {

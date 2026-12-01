@@ -56,11 +56,11 @@ export function getDataDirCandidates(input: PathEnv): string[] {
   }
 
   if (input.platform === "win32") {
-    if (input.env.LOCALAPPDATA) {
-      candidates.push(p.join(input.env.LOCALAPPDATA, "opencode"));
-    }
     if (input.env.APPDATA) {
       candidates.push(p.join(input.env.APPDATA, "opencode"));
+    }
+    if (input.env.LOCALAPPDATA) {
+      candidates.push(p.join(input.env.LOCALAPPDATA, "opencode"));
     }
   } else if (input.platform === "darwin" && home) {
     candidates.push(p.join(home, "Library", "Application Support", "opencode"));

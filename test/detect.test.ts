@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { detectStorage } from "../src/storage/detect";
@@ -82,6 +83,81 @@ describe("storage detection", () => {
     });
 
     expect(result.database).toBe(join(dir, "custom.db"));
+  });
+
+  test("probes an absolute OPENCODE_DB even when no data dir is readable", async () => {
+    const overrideDb = createDatabase(join(tempDir(), "elsewhere.db"));
+    const root = tempDir();
+
+    const result = await detectStorage({
+      platform: process.platform,
+      homedir: join(root, "home"),
+      env: { XDG_DATA_HOME: join(root, "missing"), OPENCODE_DB: overrideDb },
+    });
+
+    expect(result.formats).toEqual(["sqlite-v2"]);
+    expect(result.database).toBe(overrideDb);
+    expect(result.checked.some((entry) => entry.status === "skipped")).toBe(true);
+  });
+
+  test("an invalid OPENCODE_DB fails instead of falling back", async () => {
+    const dir = dataDir();
+    mkdirSync(dir, { recursive: true });
+    createDatabase(join(dir, "opencode.db"));
+    const missing = join(dir, "missing.db");
+
+    const result = await detectStorage({
+      ...envFor(dir),
+      env: { ...envFor(dir).env, OPENCODE_DB: missing },
+    });
+
+    expect(result.stores).toEqual([]);
+    expect(result.reason).toBe("override-invalid");
+    expect(result.database).toBeNull();
+    expect(result.checked.find((entry) => entry.status === "invalid")?.path).toBe(missing);
+  });
+
+  test("OPENCODE_DB=:memory: is reported, not used", async () => {
+    const dir = dataDir();
+    const result = await detectStorage({
+      ...envFor(dir),
+      env: { ...envFor(dir).env, OPENCODE_DB: ":memory:" },
+    });
+
+    expect(result.reason).toBe("override-invalid");
+    expect(result.checked[0]?.detail).toContain("in-memory");
+  });
+
+  test("rejects a database whose columns do not match the expected schema", async () => {
+    const dir = dataDir();
+    mkdirSync(dir, { recursive: true });
+    const db = new Database(join(dir, "opencode.db"), { create: true });
+    db.run(
+      "create table session_v2 (id text, time_created integer, tokens_input integer, tokens_output integer)"
+    );
+    db.run(
+      "create table session_message (id text, session_id text, time_created integer, data text)"
+    );
+    db.close();
+
+    const result = await detectStorage(envFor(dir));
+
+    expect(result.stores).toEqual([]);
+    expect(result.reason).toBe("unsupported-format");
+    expect(result.checked.find((entry) => entry.path.endsWith("opencode.db"))?.detail).toContain(
+      "session_message.type"
+    );
+  });
+
+  test("reports the last applied migration as the schema version", async () => {
+    const dir = dataDir();
+    mkdirSync(dir, { recursive: true });
+    createDatabase(join(dir, "opencode.db"), { migrationId: "20261120004954_machine-key" });
+
+    const result = await detectStorage(envFor(dir));
+
+    expect(result.schemaVersion).toBe("20261120004954_machine-key");
+    expect(result.stores[0]?.schemaVersion).toBe("20261120004954_machine-key");
   });
 
   test("collects stores from multiple data directories", async () => {

@@ -57,7 +57,7 @@ function aggregationSource(
   sessions: SessionData[],
   messages: MessageData[],
   year?: number
-): AggregationSource {
+): { source: AggregationSource; fallbackSessions: number } {
   const withMessages = new Set(
     messages.filter((message) => message.tokens).map((message) => message.sessionID)
   );
@@ -78,8 +78,21 @@ function aggregationSource(
     else if (session.tokens) fallback++;
   }
 
-  if (fallback === 0) return "message";
-  return messageBacked === 0 ? "session-fallback" : "mixed";
+  const source: AggregationSource =
+    fallback === 0 ? "message" : messageBacked === 0 ? "session-fallback" : "mixed";
+  return { source, fallbackSessions: fallback };
+}
+
+/** Highest version any session was written by; OpenCode persists no install marker. */
+function latestVersion(sessions: SessionData[]): string | null {
+  let best: string | null = null;
+  for (const session of sessions) {
+    if (!session.version) continue;
+    if (!best || session.version.localeCompare(best, undefined, { numeric: true }) > 0) {
+      best = session.version;
+    }
+  }
+  return best;
 }
 
 function diagnosticsFor(
@@ -90,6 +103,8 @@ function diagnosticsFor(
   const counts: StorageCounts = {
     sessions: merged.sessions.length,
     messages: merged.messages.length,
+    userMessages: merged.messages.filter((message) => message.role === "user").length,
+    assistantMessages: merged.messages.filter((message) => message.role === "assistant").length,
     projects: merged.projects.length,
     ignoredEvents: merged.ignoredEvents,
   };
@@ -97,6 +112,7 @@ function diagnosticsFor(
   const notes = [...detection.notes, ...merged.notes];
   const reason =
     detection.reason ?? (merged.sessions.length === 0 ? "empty" : undefined);
+  const aggregation = aggregationSource(merged.sessions, merged.messages, year);
 
   return {
     found: detection.stores.length > 0,
@@ -104,9 +120,12 @@ function diagnosticsFor(
     dataDir: detection.dataDir,
     database: detection.database,
     legacyStorage: detection.legacyStorage,
+    schemaVersion: detection.schemaVersion,
+    opencodeVersion: latestVersion(merged.sessions),
+    fallbackSessions: aggregation.fallbackSessions,
     checked: detection.checked,
     counts,
-    aggregation: aggregationSource(merged.sessions, merged.messages, year),
+    aggregation: aggregation.source,
     notes,
     reason,
   };

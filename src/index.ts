@@ -252,14 +252,18 @@ function formatCheckedPaths(diagnostics: StorageDiagnostics): string {
 
 function formatDiagnostics(diagnostics: StorageDiagnostics): string {
   const lines = [
+    `OS:            ${process.platform} ${process.arch}`,
     `Format:        ${diagnostics.formats.length ? diagnostics.formats.join(", ") : "not detected"}`,
+    `Schema:        ${diagnostics.schemaVersion ?? "unknown"}`,
+    `OpenCode:      ${diagnostics.opencodeVersion ?? "unknown"}`,
     `Data dir:      ${diagnostics.dataDir ?? "not found"}`,
     `Database:      ${diagnostics.database ?? "none"}`,
     `Legacy files:  ${diagnostics.legacyStorage ?? "none"}`,
     `Sessions:      ${diagnostics.counts.sessions}`,
-    `Messages:      ${diagnostics.counts.messages}`,
+    `Messages:      ${diagnostics.counts.messages} (${diagnostics.counts.userMessages} user, ${diagnostics.counts.assistantMessages} assistant)`,
     `Projects:      ${diagnostics.counts.projects}`,
     `Ignored events:${diagnostics.counts.ignoredEvents}`,
+    `Session fallback: ${diagnostics.fallbackSessions}`,
     `Tokens from:   ${diagnostics.aggregation}`,
   ];
   if (diagnostics.reason) lines.push(`Reason:        ${diagnostics.reason}`);
@@ -275,6 +279,20 @@ function storageProblemMessage(
   year: number,
   debug: boolean
 ): string {
+  if (diagnostics.reason === "override-invalid") {
+    const rejected = diagnostics.checked.find((entry) => entry.status === "invalid");
+    return [
+      "OPENCODE_DB is set but does not point at a readable OpenCode database.",
+      "",
+      `Path:   ${rejected?.path ?? "(unresolved)"}`,
+      rejected?.detail ? `Reason: ${rejected.detail}` : "",
+      "",
+      "Fix the path or unset OPENCODE_DB. Discovery of other locations is skipped while it is set.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
   if (!diagnostics.found) {
     const lines = [
       "Unable to locate OpenCode session storage.",
@@ -311,7 +329,8 @@ function storageProblemMessage(
 
 function exitCodeFor(diagnostics: StorageDiagnostics): number {
   return diagnostics.reason === "unreadable" ||
-    diagnostics.reason === "unsupported-format"
+    diagnostics.reason === "unsupported-format" ||
+    diagnostics.reason === "override-invalid"
     ? 1
     : 0;
 }

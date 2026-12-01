@@ -24,7 +24,7 @@ describe("data directory candidates", () => {
     ]);
   });
 
-  test("windows uses win32 separators and LOCALAPPDATA/APPDATA fallbacks", () => {
+  test("windows uses win32 separators and APPDATA before LOCALAPPDATA", () => {
     expect(
       getDataDirCandidates({
         platform: "win32",
@@ -38,8 +38,8 @@ describe("data directory candidates", () => {
     ).toEqual([
       "D:\\data\\opencode",
       "C:\\Users\\me\\.local\\share\\opencode",
-      "C:\\Users\\me\\AppData\\Local\\opencode",
       "C:\\Users\\me\\AppData\\Roaming\\opencode",
+      "C:\\Users\\me\\AppData\\Local\\opencode",
     ]);
   });
 

@@ -90,6 +90,8 @@ export type AggregationSource = "message" | "mixed" | "session-fallback";
 export interface StorageCounts {
   sessions: number;
   messages: number;
+  userMessages: number;
+  assistantMessages: number;
   projects: number;
   ignoredEvents: number;
 }
@@ -100,11 +102,22 @@ export interface StorageDiagnostics {
   dataDir: string | null;
   database: string | null;
   legacyStorage: string | null;
+  /** Last applied database migration id, when the store records one. */
+  schemaVersion: string | null;
+  /** Highest OpenCode version recorded on a session, when available. */
+  opencodeVersion: string | null;
+  /** Sessions in scope that had to use session-level totals. */
+  fallbackSessions: number;
   checked: CheckedPath[];
   counts: StorageCounts;
   aggregation: AggregationSource;
   notes: string[];
-  reason?: "not-found" | "unsupported-format" | "unreadable" | "empty";
+  reason?:
+    | "not-found"
+    | "unsupported-format"
+    | "unreadable"
+    | "empty"
+    | "override-invalid";
 }
 
 /** Raw, normalized data read from a single storage source. */

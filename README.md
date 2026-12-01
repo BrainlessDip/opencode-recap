@@ -94,10 +94,10 @@ OpenCode uses an XDG-style data directory on every operating system. The tool pr
 
 1. `$XDG_DATA_HOME/opencode`
 2. `~/.local/share/opencode`
-3. Windows only: `%LOCALAPPDATA%\opencode`, then `%APPDATA%\opencode`
+3. Windows only: `%APPDATA%\opencode`, then `%LOCALAPPDATA%\opencode`
 4. macOS only: `~/Library/Application Support/opencode`
 
-Each candidate is checked for a valid storage format before it is used, so unrelated or empty directories are ignored. Missing and unreadable paths are reported instead of silently producing zero sessions.
+Each candidate is checked for a valid storage format before it is used, so unrelated or empty directories are ignored. Missing and unreadable paths are reported instead of silently producing zero sessions. See [docs/compatibility.md](docs/compatibility.md) for the exact table and column expectations.
 
 Database files are discovered inside a data directory in this order:
 
@@ -112,13 +112,15 @@ Set `OPENCODE_DB` when you use a non-standard database location:
 OPENCODE_DB=/path/to/custom.db oc-wrapped
 ```
 
+`OPENCODE_DB` is authoritative. If it is set and does not point at a readable OpenCode database, the command fails with the path and the reason instead of falling back to another location; unset it to restore automatic discovery.
+
 ### Where the numbers come from
 
-Message-level usage is the source of truth for tokens and cost. If a session has no messages carrying usage (common in some v2 databases), its session-level totals are used once, as a whole. Session and message totals are never added together.
+Message-level usage is the source of truth for tokens and cost. Only `user` and `assistant` messages are counted; v2 event rows (`system`, `synthetic`, `idle`, agent/model switches, compaction) are excluded. If a session has no messages carrying usage (common in some v2 databases), its session-level totals are used once, as a whole. Session and message totals are never added together.
 
 ### Diagnostics
 
-Run with `--debug` to print the detected format, selected data directory and database, every path checked with its status, session/message counts, and whether usage came from messages or session fallbacks. Message contents are never printed.
+Run with `--debug` to print the operating system, detected storage format and schema version, the OpenCode version recorded on sessions, the selected data directory and database, every path checked with its status, user/assistant message counts, whether usage came from messages or session fallbacks, and any warnings. Message contents are never printed.
 
 ## Troubleshooting
 
@@ -132,6 +134,10 @@ The command lists every path it checked. Common causes:
 - The current user cannot read the OpenCode data directory.
 
 Run `oc-wrapped --debug` for the full discovery report.
+
+### "OPENCODE_DB is set but does not point at a readable OpenCode database"
+
+The environment variable overrides automatic discovery, so a stale or misspelled value stops the command. The message prints the resolved path and whether it was missing, unreadable, or had an unexpected schema. Fix the path, or unset `OPENCODE_DB` to let discovery run again.
 
 ### Windows
 

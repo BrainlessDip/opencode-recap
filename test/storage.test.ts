@@ -33,6 +33,7 @@ describe("collection and merging", () => {
     expect(data.diagnostics.found).toBe(true);
     expect(data.diagnostics.formats.sort()).toEqual(["files-v1", "sqlite-v2"]);
     expect(data.diagnostics.counts.sessions).toBe(1);
+    expect(data.diagnostics.opencodeVersion).toBe("2.4.2");
   });
 
   test("missing storage reports not-found with the paths it checked", async () => {
@@ -75,6 +76,28 @@ describe("collection and merging", () => {
     const data = await collectWithDetection(detection, 2025);
 
     expect(data.diagnostics.aggregation).toBe("session-fallback");
+    expect(data.diagnostics.fallbackSessions).toBe(1);
+  });
+
+  test("counts only user and assistant messages, excluding v2 event types", async () => {
+    const dir = join(tempDir(), "opencode");
+    mkdirSync(dir, { recursive: true });
+    createDatabase(join(dir, "opencode.db"), {
+      sessions: [{ id: "s1", created: timestamp(2025) }],
+      messages: [
+        { id: "u1", sessionID: "s1", created: timestamp(2025), role: "user" },
+        { id: "a1", sessionID: "s1", created: timestamp(2025), role: "assistant" },
+      ],
+      ignoredTypes: ["system", "idle", "synthetic"],
+    });
+
+    const detection = await detectStorage(envFor(dir));
+    const data = await collectWithDetection(detection, 2025);
+
+    expect(data.diagnostics.counts.userMessages).toBe(1);
+    expect(data.diagnostics.counts.assistantMessages).toBe(1);
+    expect(data.diagnostics.counts.ignoredEvents).toBe(3);
+    expect(data.messages).toHaveLength(2);
   });
 
   test("reports mixed aggregation when only some sessions have messages", async () => {
