@@ -1,12 +1,10 @@
 #!/usr/bin/env bun
 
 import * as p from "@clack/prompts";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { xdgData } from "xdg-basedir";
-
-import { checkOpenCodeDataExists } from "./collector";
 import { calculateStats } from "./stats";
 import { generateImage } from "./image/generator";
 import { displayInTerminal, getTerminalName } from "./terminal/display";
@@ -14,7 +12,7 @@ import { copyImageToClipboard } from "./clipboard";
 import { isWrappedAvailable } from "./utils/dates";
 import { formatNumber } from "./utils/format";
 import { detectInstalledAgents, displayAgentSuggestions } from "./agents";
-import type { OpenCodeStats } from "./types";
+import type { OpenCodeStats, StorageDiagnostics } from "./types";
 
 const VERSION = "1.0.0";
 
@@ -29,6 +27,7 @@ USAGE:
 
 OPTIONS:
   --year <YYYY>    Generate wrapped for a specific year (default: current year)
+  --debug          Show storage discovery details
   --help, -h       Show this help message
   --version, -v    Show version number
 
@@ -44,6 +43,7 @@ async function main() {
     args: process.argv.slice(2),
     options: {
       year: { type: "string", short: "y" },
+      debug: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -76,12 +76,6 @@ async function main() {
     process.exit(0);
   }
 
-  const dataExists = await checkOpenCodeDataExists();
-  if (!dataExists) {
-    p.cancel(`OpenCode data not found in ${xdgData}/opencode\n\nMake sure you have used OpenCode at least once.`);
-    process.exit(0);
-  }
-
   const spinner = p.spinner();
   spinner.start("Scanning your OpenCode history...");
 
@@ -90,14 +84,18 @@ async function main() {
     stats = await calculateStats(requestedYear);
   } catch (error) {
     spinner.stop("Failed to collect stats");
-    p.cancel(`Error: ${error}`);
+    p.cancel(formatUnexpectedError(error, values.debug));
     process.exit(1);
+  }
+
+  if (values.debug) {
+    p.note(formatDiagnostics(stats.diagnostics), "Storage diagnostics");
   }
 
   if (stats.totalSessions === 0) {
     spinner.stop("No data found");
-    p.cancel(`No OpenCode activity found for ${requestedYear}`);
-    process.exit(0);
+    p.cancel(storageProblemMessage(stats.diagnostics, requestedYear, values.debug === true));
+    process.exit(exitCodeFor(stats.diagnostics));
   }
 
   spinner.stop("Found your stats!");
@@ -145,7 +143,7 @@ async function main() {
     p.log.info("You can save the image to disk instead.");
   }
 
-  const defaultPath = join(process.env.HOME || "~", filename);
+  const defaultPath = join(homedir(), filename);
 
   const shouldSave = await p.confirm({
     message: `Save image to ~/${filename}?`,
@@ -209,17 +207,22 @@ function generateTweetUrl(stats: OpenCodeStats): string {
 async function openUrl(url: string): Promise<boolean> {
   const platform = process.platform;
   let command: string;
+  let args: string[];
 
   if (platform === "darwin") {
     command = "open";
+    args = [url];
   } else if (platform === "win32") {
-    command = "start";
+    // `start` is a cmd builtin; the empty string is the window title.
+    command = "cmd";
+    args = ["/c", "start", "", url];
   } else {
     command = "xdg-open";
+    args = [url];
   }
 
   try {
-    const proc = Bun.spawn([command, url], {
+    const proc = Bun.spawn([command, ...args], {
       stdout: "ignore",
       stderr: "ignore",
     });
@@ -228,6 +231,97 @@ async function openUrl(url: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+function formatCheckedPaths(diagnostics: StorageDiagnostics): string {
+  if (diagnostics.checked.length === 0) return "  (no candidate paths)";
+  const symbol: Record<string, string> = {
+    found: "+",
+    missing: "-",
+    unreadable: "!",
+    invalid: "x",
+    skipped: ".",
+  };
+  return diagnostics.checked
+    .map((entry) => {
+      const detail = entry.detail ? ` (${entry.detail})` : "";
+      return `  ${symbol[entry.status] ?? "-"} ${entry.path}${detail}`;
+    })
+    .join("\n");
+}
+
+function formatDiagnostics(diagnostics: StorageDiagnostics): string {
+  const lines = [
+    `Format:        ${diagnostics.formats.length ? diagnostics.formats.join(", ") : "not detected"}`,
+    `Data dir:      ${diagnostics.dataDir ?? "not found"}`,
+    `Database:      ${diagnostics.database ?? "none"}`,
+    `Legacy files:  ${diagnostics.legacyStorage ?? "none"}`,
+    `Sessions:      ${diagnostics.counts.sessions}`,
+    `Messages:      ${diagnostics.counts.messages}`,
+    `Projects:      ${diagnostics.counts.projects}`,
+    `Ignored events:${diagnostics.counts.ignoredEvents}`,
+    `Tokens from:   ${diagnostics.aggregation}`,
+  ];
+  if (diagnostics.reason) lines.push(`Reason:        ${diagnostics.reason}`);
+  if (diagnostics.notes.length) {
+    lines.push("", "Notes:", ...diagnostics.notes.map((note) => `  - ${note}`));
+  }
+  lines.push("", "Checked:", formatCheckedPaths(diagnostics));
+  return lines.join("\n");
+}
+
+function storageProblemMessage(
+  diagnostics: StorageDiagnostics,
+  year: number,
+  debug: boolean
+): string {
+  if (!diagnostics.found) {
+    const lines = [
+      "Unable to locate OpenCode session storage.",
+      "",
+      "Checked:",
+      formatCheckedPaths(diagnostics),
+      "",
+      "Possible causes:",
+      "- OpenCode is not installed.",
+      "- No sessions have been created yet.",
+      "- The installation uses an unsupported storage format.",
+      "- The current user does not have permission to access the data.",
+    ];
+    if (diagnostics.notes.length) {
+      lines.push("", "Details:", ...diagnostics.notes.map((note) => `- ${note}`));
+    }
+    if (!debug) lines.push("", "Run with --debug for full discovery details.");
+    return lines.join("\n");
+  }
+
+  if (diagnostics.counts.sessions === 0) {
+    return [
+      `Found OpenCode storage at ${diagnostics.dataDir}, but it contains no sessions.`,
+      "",
+      "OpenCode may not have been used yet on this machine.",
+      debug ? "" : "Run with --debug for discovery details.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  return `No OpenCode activity found for ${year}.\n\nStorage: ${diagnostics.dataDir}\nSessions on disk: ${diagnostics.counts.sessions}`;
+}
+
+function exitCodeFor(diagnostics: StorageDiagnostics): number {
+  return diagnostics.reason === "unreadable" ||
+    diagnostics.reason === "unsupported-format"
+    ? 1
+    : 0;
+}
+
+function formatUnexpectedError(error: unknown, debug: boolean | undefined): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (debug && error instanceof Error && error.stack) {
+    return `Failed to collect stats:\n\n${error.stack}`;
+  }
+  return `Failed to collect stats: ${message}\n\nRun with --debug for details.`;
 }
 
 main().catch((error) => {
