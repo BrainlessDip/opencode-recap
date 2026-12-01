@@ -1,14 +1,22 @@
-import type { OpenCodeStats, ModelStats, ProviderStats, WeekdayActivity } from "./types";
-import { collectMessages, collectProjects, collectSessions } from "./collector";
+import type {
+  CollectedData,
+  OpenCodeStats,
+  ModelStats,
+  ProviderStats,
+  TokenCounts,
+  WeekdayActivity,
+} from "./types";
+import { collectData } from "./storage";
 import { fetchModelsData, getModelDisplayName, getModelProvider, getProviderDisplayName, getModelPricing, type ModelCost } from "./models";
 
-export async function calculateStats(year: number): Promise<OpenCodeStats> {
-  const [, allSessions, messages, projects] = await Promise.all([
+export async function calculateStats(year: number, data?: CollectedData): Promise<OpenCodeStats> {
+  const [, collected] = await Promise.all([
     fetchModelsData(),
-    collectSessions(),
-    collectMessages(year),
-    collectProjects(),
+    data ? Promise.resolve(data) : collectData(year),
   ]);
+  const allSessions = collected.sessions;
+  const messages = collected.messages;
+  const projects = collected.projects;
 
   const sessions = allSessions.filter((s) => new Date(s.time.created).getFullYear() === year);
 
@@ -74,6 +82,36 @@ export async function calculateStats(year: number): Promise<OpenCodeStats> {
     weekdayCounts[date.getDay()]++;
   }
 
+  // Session-level aggregates are a fallback only: a session whose messages
+  // carry no usage data gets its own totals added atomically, exactly once.
+  const messageBackedSessions = new Set(
+    messages.filter((message) => message.tokens).map((message) => message.sessionID)
+  );
+
+  for (const session of sessions) {
+    if (messageBackedSessions.has(session.id) || !session.tokens) continue;
+    const tokens = session.tokens;
+    totalInputTokens += tokens.input || 0;
+    totalOutputTokens += tokens.output || 0;
+
+    if (session.cost && session.model) {
+      if (session.model.providerID === "opencode") {
+        zenCost += session.cost;
+      } else {
+        const pricing = getModelPricing(session.model.id);
+        if (pricing) estimatedCost += calculateMessageCost(tokens, pricing);
+      }
+    }
+
+    if (session.model) {
+      modelCounts.set(session.model.id, (modelCounts.get(session.model.id) || 0) + 1);
+      providerCounts.set(
+        session.model.providerID,
+        (providerCounts.get(session.model.providerID) || 0) + 1
+      );
+    }
+  }
+
   const totalTokens = totalInputTokens + totalOutputTokens;
 
   const topModels: ModelStats[] = Array.from(modelCounts.entries())
@@ -104,6 +142,7 @@ export async function calculateStats(year: number): Promise<OpenCodeStats> {
 
   return {
     year,
+    diagnostics: collected.diagnostics,
     firstSessionDate,
     daysSinceFirstSession,
     totalSessions,
@@ -123,13 +162,6 @@ export async function calculateStats(year: number): Promise<OpenCodeStats> {
     mostActiveDay,
     weekdayActivity,
   };
-}
-
-interface TokenCounts {
-  input: number;
-  output: number;
-  reasoning: number;
-  cache: { read: number; write: number };
 }
 
 function calculateMessageCost(tokens: TokenCounts, pricing: ModelCost): number {
