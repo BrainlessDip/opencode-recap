@@ -17,6 +17,7 @@ import type {
   RawStore,
   SessionData,
   SessionModel,
+  ToolCallData,
   TokenCounts,
   UsageEvent,
 } from "../types";
@@ -172,6 +173,29 @@ function messageFromRow(row: Row): MessageData | null {
   };
 }
 
+function toolCallFromRow(row: Row): ToolCallData | null {
+  const data = asRecord(parseJson(row.data));
+  if (!data) return null;
+  if (text(data.type) !== "tool") return null;
+
+  const sessionID = text(row.session_id) ?? text(row.sessionID) ?? text(data.sessionID);
+  const name = text(data.name) ?? text(data.tool) ?? text(data.toolName);
+  const created = number(row.time_created) ?? number(asRecord(data.time)?.created);
+  if (!sessionID || !name || created === undefined) return null;
+
+  const state = asRecord(data.state) ?? {};
+  const status = text(state.status);
+  return {
+    id: text(row.id) ?? text(data.id) ?? text(data.callID) ?? text(row.call_id),
+    sessionID,
+    messageID: text(row.message_id) ?? text(row.messageID) ?? text(data.messageID),
+    name,
+    // Unknown stays unknown: a missing status is not a success.
+    status: status === "completed" ? "success" : status === "error" ? "error" : "unknown",
+    time: created,
+  };
+}
+
 function usageEventFromRow(row: Row): UsageEvent | null {
   const data = asRecord(parseJson(row.data));
   if (!data) return null;
@@ -224,6 +248,11 @@ function iterate(db: Database, sql: string, params: Array<string | number>): Ite
 export interface DatabaseProgress {
   sessions: number;
   messages: number;
+  tools?: number;
+}
+
+export interface DatabaseReadOptions {
+  includeTools?: boolean;
 }
 
 function yearBounds(year?: number): [number, number] | null {
@@ -234,7 +263,8 @@ function yearBounds(year?: number): [number, number] | null {
 export async function readDatabase(
   dbPath: string,
   year?: number,
-  onProgress?: (progress: DatabaseProgress) => void
+  onProgress?: (progress: DatabaseProgress) => void,
+  options: DatabaseReadOptions = {}
 ): Promise<RawStore> {
   const store: RawStore = {
     sessions: [],
@@ -243,6 +273,7 @@ export async function readDatabase(
     usageEvents: [],
     ignoredEvents: 0,
     notes: [],
+    toolCalls: [],
   };
 
   let db: Database;
@@ -331,6 +362,41 @@ export async function readDatabase(
     onProgress?.({ sessions: store.sessions.length, messages: processed });
     if (skipped > 0) {
       store.notes.push(`Skipped ${skipped} malformed message record(s) in database`);
+    }
+
+    // Tool parts are the only extra read `--more` performs. Normal mode never
+    // reaches this branch, so its query set stays exactly as before.
+    if (options.includeTools) {
+      const tools = new Map<string, ToolCallData>();
+      const table = tables.has("session_part")
+        ? "session_part"
+        : tables.has("part")
+          ? "part"
+          : null;
+      if (table) {
+        const filter = table === "part" ? "json_extract(data, '$.type') = 'tool'" : "type = 'tool'";
+        const sql = bounds
+          ? `select * from ${table} where ${filter} and time_created >= ? and time_created < ?`
+          : `select * from ${table} where ${filter}`;
+        try {
+          for (const row of iterate(db, sql, bounds ?? [])) {
+            const tool = toolCallFromRow(row);
+            if (!tool) continue;
+            const key = `${tool.sessionID}|${tool.id ?? `${tool.name}|${tool.time}`}`;
+            if (!tools.has(key)) tools.set(key, tool);
+          }
+        } catch (error) {
+          // A store with an unexpected part schema must not lose the rest of
+          // the read; deep analytics simply runs without tool data.
+          store.notes.push(`Could not read tool parts from ${table}: ${errorMessage(error)}`);
+        }
+      }
+      store.toolCalls = [...tools.values()];
+      onProgress?.({
+        sessions: store.sessions.length,
+        messages: processed,
+        tools: store.toolCalls.length,
+      });
     }
 
     if (tables.has("event")) {

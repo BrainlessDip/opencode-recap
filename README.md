@@ -56,6 +56,8 @@ USAGE:
 
 OPTIONS:
   --year <YYYY>    Generate a recap for a specific year (default: current year)
+  --more           Deep analysis: developer DNA, schedule, models, tools,
+                   projects, sessions and insights
   --debug          Show storage discovery details
   --help, -h       Show this help message
   --version, -v    Show version number
@@ -63,11 +65,13 @@ OPTIONS:
 EXAMPLES:
   oc-recap              # Generate this year's recap
   oc-recap --year 2025  # Generate the 2025 recap
+  oc-recap --more       # Add the deep analytics report
 ```
 
 | Option          | Description                                |
 | --------------- | ------------------------------------------ |
 | `--year, -y`    | Generate a recap for a specific year       |
+| `--more`        | Print the deep analytics report            |
 | `--debug`       | Show storage discovery diagnostics         |
 | `--help, -h`    | Show the help message                      |
 | `--version, -v` | Show the version number                    |
@@ -174,6 +178,22 @@ OPENCODE_DB=/path/to/custom.db oc-recap
 The totals follow OpenCode's own statistics command (v2.4.3). Only `user` and `assistant` messages are counted; v2 event rows (`system`, `synthetic`, `idle`, agent/model switches, compaction) are not messages. Prompts are root-session user messages; steps are assistant messages, including subagents. Tokens are the five recorded fields (input, output, reasoning, cache read, cache write). Cost is the cost recorded on those messages plus compaction usage events — never estimated from model prices. Messages copied into a fork before the fork existed are ignored.
 
 The database is opened read-only and only `SELECT` queries run. No migration, vacuum, journal change, or write is issued against your data.
+
+## Deep analysis (`--more`)
+
+`--more` adds a second, longer report after the summary and before the image:
+
+- **Developer DNA** — names the traits your data actually supports, or says nothing when the sample is too small.
+- **Activity** — active days, weekday and month spread, consistency, and month-over-month change.
+- **Schedule** — a 24-hour histogram, named time windows, peak three hours, and weekday/weekend split.
+- **Models** — favorite, most expensive by recorded cost, tokens per step, provider, variety, switches, and concentration.
+- **Tools** — call totals, status split, success rate, top tools, common pairs, and reliability for tools with at least 10 known-status calls.
+- **Tokens & Cost** — the verified totals, cached input, averages, and the largest session.
+- **Projects** — counts and switching only. No paths or project names are printed.
+- **Sessions** — observed durations from first to last message, duration categories, and sessions per active day/week.
+- **Year in Numbers** and up to four **Insights**.
+
+Tool parts are read only with `--more`; a normal run issues exactly the queries it did before. The report is plain text, wraps to the terminal width, and never invents timestamps, costs, or durations. Thresholds and formulas are documented in [docs/analytics.md](docs/analytics.md).
 
 ## Debug mode
 

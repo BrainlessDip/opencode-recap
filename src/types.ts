@@ -59,6 +59,18 @@ export interface MessageData {
   finish?: string;
 }
 
+export type ToolCallStatus = "success" | "error" | "unknown";
+
+/** A tool invocation recorded in a session part. Only read with `--more`. */
+export interface ToolCallData {
+  id?: string;
+  sessionID: string;
+  messageID?: string;
+  name: string;
+  status: ToolCallStatus;
+  time: number;
+}
+
 /** Recorded usage that is not attached to a user or assistant message. */
 export interface UsageEvent {
   sessionID?: string;
@@ -106,6 +118,7 @@ export interface StorageCounts {
   assistantMessages: number;
   projects: number;
   ignoredEvents: number;
+  toolCalls?: number;
 }
 
 export interface StorageDiagnostics {
@@ -138,6 +151,7 @@ export interface RawStore {
   usageEvents: UsageEvent[];
   ignoredEvents: number;
   notes: string[];
+  toolCalls?: ToolCallData[];
 }
 
 export interface CollectedData {
@@ -146,6 +160,7 @@ export interface CollectedData {
   projects: ProjectData[];
   usageEvents: UsageEvent[];
   diagnostics: StorageDiagnostics;
+  toolCalls?: ToolCallData[];
 }
 
 export interface ModelStats {
@@ -230,4 +245,5 @@ export interface WeekdayActivity {
 export interface CliArgs {
   year?: number;
   help?: boolean;
+  more?: boolean;
 }

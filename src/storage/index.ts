@@ -9,10 +9,11 @@ import type {
   SessionData,
   StorageCounts,
   StorageDiagnostics,
+  ToolCallData,
   UsageEvent,
 } from "../types";
 import { detectStorage, type DetectionResult } from "./detect";
-import { readDatabase } from "./db";
+import { readDatabase, type DatabaseReadOptions } from "./db";
 import { readLegacyFiles } from "./files";
 import { formatCount, type ProgressReporter } from "../progress";
 
@@ -23,12 +24,14 @@ interface MergedStore {
   usageEvents: UsageEvent[];
   ignoredEvents: number;
   notes: string[];
+  toolCalls: ToolCallData[];
 }
 
 function mergeStores(stores: RawStore[]): MergedStore {
   const sessions = new Map<string, SessionData>();
   const messages = new Map<string, MessageData>();
   const projects = new Map<string, ProjectData>();
+  const toolCalls = new Map<string, ToolCallData>();
   const usageEvents: UsageEvent[] = [];
   const notes: string[] = [];
   let ignoredEvents = 0;
@@ -43,6 +46,10 @@ function mergeStores(stores: RawStore[]): MergedStore {
     for (const project of store.projects) {
       if (!projects.has(project.id)) projects.set(project.id, project);
     }
+    for (const tool of store.toolCalls ?? []) {
+      const key = `${tool.sessionID}|${tool.id ?? `${tool.name}|${tool.time}`}`;
+      if (!toolCalls.has(key)) toolCalls.set(key, tool);
+    }
     usageEvents.push(...store.usageEvents);
     ignoredEvents += store.ignoredEvents;
     notes.push(...store.notes);
@@ -55,6 +62,7 @@ function mergeStores(stores: RawStore[]): MergedStore {
     usageEvents,
     ignoredEvents,
     notes: [...new Set(notes)],
+    toolCalls: [...toolCalls.values()],
   };
 }
 
@@ -81,6 +89,7 @@ function diagnosticsFor(
     assistantMessages: merged.messages.filter((message) => message.role === "assistant").length,
     projects: merged.projects.length,
     ignoredEvents: merged.ignoredEvents,
+    toolCalls: merged.toolCalls.length,
   };
 
   const notes = [...detection.notes, ...merged.notes];
@@ -106,7 +115,8 @@ function diagnosticsFor(
 export async function collectWithDetection(
   detection: DetectionResult,
   year?: number,
-  onProgress?: ProgressReporter
+  onProgress?: ProgressReporter,
+  options: DatabaseReadOptions = {}
 ): Promise<CollectedData> {
   const stores: RawStore[] = [];
   const total = detection.stores.length;
@@ -117,20 +127,33 @@ export async function collectWithDetection(
 
   for (let index = 0; index < detection.stores.length; index++) {
     const store = detection.stores[index];
-    const report = (sessions: number, messages: number) => {
+    const report = (sessions: number, messages: number, tools?: number) => {
       onProgress?.({
         stage: "read",
         label: "Reading databases",
-        detail: `store ${index + 1}/${total} · ${formatCount(sessions)} sessions · ${formatCount(messages)} messages`,
+        detail: `store ${index + 1}/${total} · ${formatCount(sessions)} sessions · ${formatCount(messages)} messages${
+          tools !== undefined ? ` · ${formatCount(tools)} tools` : ""
+        }`,
       });
     };
 
     if (store.database) {
-      stores.push(await readDatabase(store.database, year, (progress) => report(progress.sessions, progress.messages)));
+      stores.push(
+        await readDatabase(
+          store.database,
+          year,
+          (progress) => report(progress.sessions, progress.messages, progress.tools),
+          options
+        )
+      );
     } else if (store.storage) {
       stores.push(
-        await readLegacyFiles(store.storage, year, undefined, (progress) =>
-          report(progress.sessions, progress.messages)
+        await readLegacyFiles(
+          store.storage,
+          year,
+          undefined,
+          (progress) => report(progress.sessions, progress.messages, progress.tools),
+          options
         )
       );
     }
@@ -145,12 +168,14 @@ export async function collectWithDetection(
     projects: merged.projects,
     usageEvents: merged.usageEvents,
     diagnostics: diagnosticsFor(detection, merged),
+    toolCalls: merged.toolCalls,
   };
 }
 
 export async function collectData(
   year?: number,
-  onProgress?: ProgressReporter
+  onProgress?: ProgressReporter,
+  options: DatabaseReadOptions = {}
 ): Promise<CollectedData> {
   onProgress?.({ stage: "discover", label: "Discovering OpenCode data" });
   const detection = await detectStorage();
@@ -161,5 +186,5 @@ export async function collectData(
       detail: `${detection.stores.length} store(s) found`,
     });
   }
-  return collectWithDetection(detection, year, onProgress);
+  return collectWithDetection(detection, year, onProgress, options);
 }

@@ -12,6 +12,7 @@ import type {
   ProjectData,
   RawStore,
   SessionData,
+  ToolCallData,
   TokenCounts,
 } from "../types";
 import { defaultStorageIo, errorCode, errorMessage, type StorageIo } from "./io";
@@ -142,6 +143,35 @@ function projectFromFile(value: unknown, fallbackId: string): ProjectData | null
   };
 }
 
+function toolFromPart(
+  value: unknown,
+  fallbackId: string,
+  messageID: string,
+  sessionID: string | undefined
+): ToolCallData | null {
+  const raw = asRecord(value);
+  if (!raw) return null;
+  const data = asRecord(raw.data) ?? raw;
+  if (text(data.type) !== "tool") return null;
+
+  const resolvedSessionID = text(raw.sessionID) ?? text(data.sessionID) ?? sessionID;
+  const name = text(data.tool) ?? text(data.name);
+  const time = asRecord(raw.time);
+  const created = number(raw.time_created) ?? number(time?.created) ?? number(data.time_created);
+  if (!resolvedSessionID || !name || created === undefined) return null;
+
+  const state = asRecord(data.state) ?? {};
+  const status = text(state.status);
+  return {
+    id: text(raw.id) ?? text(data.id) ?? text(data.callID) ?? fallbackId,
+    sessionID: resolvedSessionID,
+    messageID,
+    name,
+    status: status === "completed" ? "success" : status === "error" ? "error" : "unknown",
+    time: created,
+  };
+}
+
 async function readJson(path: string): Promise<unknown | null> {
   try {
     return JSON.parse(await readFile(path, "utf8"));
@@ -154,7 +184,8 @@ export async function readLegacyFiles(
   storagePath: string,
   year?: number,
   io: StorageIo = defaultStorageIo,
-  onProgress?: (progress: { sessions: number; messages: number }) => void
+  onProgress?: (progress: { sessions: number; messages: number; tools?: number }) => void,
+  options: { includeTools?: boolean } = {}
 ): Promise<RawStore> {
   const store: RawStore = {
     sessions: [],
@@ -163,11 +194,13 @@ export async function readLegacyFiles(
     usageEvents: [],
     ignoredEvents: 0,
     notes: [],
+    toolCalls: [],
   };
 
   const sessions = new Map<string, SessionData>();
   const messages = new Map<string, MessageData>();
   const projects = new Map<string, ProjectData>();
+  const toolCalls = new Map<string, ToolCallData>();
   let malformed = 0;
 
   const describe = (error: unknown) => errorCode(error) ?? errorMessage(error);
@@ -266,6 +299,49 @@ export async function readLegacyFiles(
     store.notes.push(`Cannot read message storage at ${messageRoot}: ${describe(error)}`);
   }
 
+  // Tool parts: <part>/<messageID>/<partID>.json. Optional, `--more` only.
+  if (options.includeTools) {
+    const partRoot = join(storagePath, "part");
+    try {
+      for (const entry of await io.readdir(partRoot)) {
+        const entryPath = join(partRoot, entry);
+        let files: Array<{ file: string; messageID: string }> = [];
+        try {
+          const info = await io.stat(entryPath);
+          if (info.isDirectory()) {
+            files = (await io.readdir(entryPath))
+              .filter((name) => name.toLowerCase().endsWith(".json"))
+              .map((name) => ({ file: join(entryPath, name), messageID: entry }));
+          } else if (entry.toLowerCase().endsWith(".json")) {
+            files = [{ file: entryPath, messageID: "" }];
+          }
+        } catch (error) {
+          store.notes.push(`Skipped ${entryPath}: ${describe(error)}`);
+          continue;
+        }
+
+        for (const { file, messageID } of files) {
+          const parsed = toolFromPart(
+            await readJson(file),
+            file.replace(/.*[\\/]/, "").replace(/\.json$/i, ""),
+            messageID,
+            messages.get(messageID)?.sessionID
+          );
+          if (!parsed) continue;
+          const key = `${parsed.sessionID}|${parsed.id ?? `${parsed.name}|${parsed.time}`}`;
+          if (!toolCalls.has(key)) toolCalls.set(key, parsed);
+        }
+      }
+    } catch (error) {
+      const code = errorCode(error);
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        store.notes.push(`Cannot read tool parts at ${partRoot}: ${describe(error)}`);
+      }
+    }
+    store.toolCalls = [...toolCalls.values()];
+    onProgress?.({ sessions: sessions.size, messages: processed, tools: store.toolCalls.length });
+  }
+
   if (year !== undefined) {
     const start = new Date(year, 0, 1).getTime();
     const end = new Date(year + 1, 0, 1).getTime();
@@ -274,6 +350,9 @@ export async function readLegacyFiles(
         messages.delete(id);
       }
     }
+    store.toolCalls = (store.toolCalls ?? []).filter(
+      (tool) => tool.time >= start && tool.time < end
+    );
   }
 
   if (malformed > 0) {

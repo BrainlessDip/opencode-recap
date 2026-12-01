@@ -33,11 +33,23 @@ const TOP_LIMIT = 3;
 export async function calculateStats(
   year: number,
   data?: CollectedData,
-  onProgress?: ProgressReporter
+  onProgress?: ProgressReporter,
+  options: { includeTools?: boolean } = {}
 ): Promise<OpenCodeStats> {
+  const { stats } = await calculateStatsWithData(year, data, onProgress, options);
+  return stats;
+}
+
+/** Same pipeline as `calculateStats`, but keeps the collected records for deep analysis. */
+export async function calculateStatsWithData(
+  year: number,
+  data?: CollectedData,
+  onProgress?: ProgressReporter,
+  options: { includeTools?: boolean } = {}
+): Promise<{ stats: OpenCodeStats; collected: CollectedData }> {
   const [, collected] = await Promise.all([
     fetchModelsData(),
-    data ? Promise.resolve(data) : collectData(year, onProgress),
+    data ? Promise.resolve(data) : collectData(year, onProgress, options),
   ]);
   onProgress?.({
     stage: "stats",
@@ -45,9 +57,10 @@ export async function calculateStats(
     current: 0,
     total: collected.messages.length,
   });
-  return computeStats(year, collected, (current, total) =>
+  const stats = computeStats(year, collected, (current, total) =>
     onProgress?.({ stage: "stats", label: "Calculating statistics", current, total })
   );
+  return { stats, collected };
 }
 
 /**
@@ -221,7 +234,7 @@ export function computeStats(
   };
 }
 
-function isForkCopy(session: SessionData | undefined, message: MessageData): boolean {
+export function isForkCopy(session: SessionData | undefined, message: MessageData): boolean {
   return Boolean(
     session?.forkSessionID && message.time.created < session.time.created
   );

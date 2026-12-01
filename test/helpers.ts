@@ -65,6 +65,16 @@ export interface ProjectFixture {
   created?: number;
 }
 
+export interface ToolCallFixture {
+  id: string;
+  sessionID: string;
+  messageID?: string;
+  name: string;
+  created: number;
+  /** Raw OpenCode state status; mapped to success/error/unknown by the reader. */
+  status?: string;
+}
+
 export interface DatabaseFixture {
   v2?: boolean;
   legacy?: boolean;
@@ -75,6 +85,7 @@ export interface DatabaseFixture {
   projects?: ProjectFixture[];
   ignoredTypes?: string[];
   usageEvents?: UsageEventFixture[];
+  tools?: ToolCallFixture[];
   migrationId?: string;
 }
 
@@ -153,6 +164,31 @@ export function createDatabase(path: string, fixture: DatabaseFixture = {}): str
     )`
   );
 
+  if (fixture.v2 !== false) {
+    db.run(
+      `create table if not exists session_part (
+        id text primary key,
+        session_id text,
+        message_id text,
+        type text,
+        time_created integer,
+        data text
+      )`
+    );
+  }
+
+  if (fixture.legacy !== false) {
+    db.run(
+      `create table if not exists part (
+        id text primary key,
+        session_id text,
+        message_id text,
+        time_created integer,
+        data text
+      )`
+    );
+  }
+
   db.run(
     `create table if not exists event (
       id text primary key,
@@ -220,6 +256,44 @@ export function createDatabase(path: string, fixture: DatabaseFixture = {}): str
         finish: "stop",
       })
     );
+  }
+
+  for (const tool of fixture.tools ?? []) {
+    if (fixture.v2 !== false) {
+      db.run(
+        `insert into session_part (id, session_id, message_id, type, time_created, data)
+         values (?, ?, ?, 'tool', ?, ?)`,
+        tool.id,
+        tool.sessionID,
+        tool.messageID ?? null,
+        tool.created,
+        JSON.stringify({
+          type: "tool",
+          name: tool.name,
+          state: { status: tool.status ?? "completed" },
+          time: { created: tool.created },
+        })
+      );
+    }
+    if (fixture.legacy !== false) {
+      db.run(
+        `insert into part (id, session_id, message_id, time_created, data)
+         values (?, ?, ?, ?, ?)`,
+        tool.id,
+        tool.sessionID,
+        tool.messageID ?? null,
+        tool.created,
+        JSON.stringify({
+          type: "tool",
+          sessionID: tool.sessionID,
+          messageID: tool.messageID,
+          tool: tool.name,
+          callID: tool.id,
+          state: { status: tool.status ?? "completed" },
+          time: { created: tool.created },
+        })
+      );
+    }
   }
 
   for (const type of fixture.ignoredTypes ?? []) {
@@ -308,6 +382,7 @@ export interface FilesFixture {
   sessions?: SessionFixture[];
   messages?: MessageFixture[];
   projects?: ProjectFixture[];
+  tools?: ToolCallFixture[];
   nested?: boolean;
   malformed?: boolean;
 }
@@ -359,6 +434,19 @@ export function createV1Storage(storagePath: string, fixture: FilesFixture = {})
       worktree: project.worktree ?? `/work/${project.id}`,
       vcs: "git",
       time: { created: project.created ?? timestamp(2024), updated: timestamp(2024) },
+    });
+  }
+
+  for (const tool of fixture.tools ?? []) {
+    writeJson(join(storagePath, "part", tool.messageID ?? tool.sessionID, `${tool.id}.json`), {
+      id: tool.id,
+      sessionID: tool.sessionID,
+      messageID: tool.messageID,
+      type: "tool",
+      tool: tool.name,
+      callID: tool.id,
+      state: { status: tool.status ?? "completed" },
+      time: { created: tool.created },
     });
   }
 

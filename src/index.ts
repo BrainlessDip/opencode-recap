@@ -5,15 +5,17 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { calculateStats } from "./stats";
+import { calculateStatsWithData } from "./stats";
+import { analyzeDeep } from "./analytics/analytics";
+import { renderDeepReport } from "./analytics/render";
 import { generateImage } from "./image/generator";
 import { displayInTerminal, getTerminalName } from "./terminal/display";
 import { copyImageToClipboard } from "./clipboard";
 import { isWrappedAvailable } from "./utils/dates";
 import { formatNumber } from "./utils/format";
 import { buildSummaryLines } from "./summary";
-import { createProgress } from "./progress";
-import type { OpenCodeStats, StorageDiagnostics } from "./types";
+import { createProgress, supportsUnicode } from "./progress";
+import type { CollectedData, OpenCodeStats, StorageDiagnostics } from "./types";
 import pkg from "../package.json";
 
 const VERSION = pkg.version;
@@ -29,6 +31,8 @@ USAGE:
 
 OPTIONS:
   --year <YYYY>    Generate a recap for a specific year (default: current year)
+  --more           Deep analysis: developer DNA, schedule, models, tools,
+                   projects, sessions and insights
   --debug          Show storage discovery details
   --help, -h       Show this help message
   --version, -v    Show version number
@@ -36,6 +40,7 @@ OPTIONS:
 EXAMPLES:
   oc-recap              # Generate this year's recap
   oc-recap --year 2025  # Generate the 2025 recap
+  oc-recap --more       # Add the deep analytics report
 `);
 }
 
@@ -45,6 +50,7 @@ async function main() {
     args: process.argv.slice(2),
     options: {
       year: { type: "string", short: "y" },
+      more: { type: "boolean" },
       debug: { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
@@ -81,9 +87,15 @@ async function main() {
   const progress = createProgress();
   const startedAt = Date.now();
 
-  let stats;
+  let stats: OpenCodeStats;
+  let collected: CollectedData;
   try {
-    stats = await calculateStats(requestedYear, undefined, progress.report);
+    ({ stats, collected } = await calculateStatsWithData(
+      requestedYear,
+      undefined,
+      progress.report,
+      { includeTools: values.more === true }
+    ));
   } catch (error) {
     progress.clear();
     p.cancel(formatUnexpectedError(error, values.debug));
@@ -106,6 +118,30 @@ async function main() {
 
   // Display summary
   p.note(buildSummaryLines(stats).join("\n"), `Your ${requestedYear} in OpenCode`);
+
+  if (values.more) {
+    try {
+      const report = analyzeDeep(requestedYear, stats, collected, {
+        onStage: (current, total, label) =>
+          progress.report({
+            stage: "deep",
+            label: `Analyzing ${label.toLowerCase()}`,
+            current,
+            total,
+          }),
+      });
+      console.log(
+        `\n${renderDeepReport(report, {
+          columns: process.stdout.columns,
+          unicode: supportsUnicode(),
+        })}`
+      );
+    } catch (error) {
+      progress.clear();
+      p.cancel(`Deep analysis failed: ${error}`);
+      process.exit(1);
+    }
+  }
 
   // Generate image
   progress.report({ stage: "report", label: "Preparing your Wrapped report..." });

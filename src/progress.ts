@@ -1,7 +1,7 @@
 // One-line progress for the analysis pipeline. No timers, no invented
 // percentages: an update only carries work that actually happened.
 
-export type ProgressStage = "discover" | "read" | "normalize" | "stats" | "report";
+export type ProgressStage = "discover" | "read" | "normalize" | "stats" | "deep" | "report";
 
 export interface ProgressUpdate {
   stage: ProgressStage;
@@ -26,7 +26,7 @@ export function formatCount(value: number): string {
   return countFormatter.format(value);
 }
 
-function supportsUnicode(): boolean {
+export function supportsUnicode(): boolean {
   if (process.env.OC_RECAP_ASCII === "1") return false;
   if (process.platform !== "win32") return true;
   // Plain conhost may not have the block glyphs; Windows Terminal, VS Code and
