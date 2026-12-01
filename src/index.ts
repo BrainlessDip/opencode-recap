@@ -12,7 +12,6 @@ import { copyImageToClipboard } from "./clipboard";
 import { isWrappedAvailable } from "./utils/dates";
 import { formatNumber } from "./utils/format";
 import { buildSummaryLines } from "./summary";
-import { detectInstalledAgents, displayAgentSuggestions } from "./agents";
 import type { OpenCodeStats, StorageDiagnostics } from "./types";
 import pkg from "../package.json";
 
@@ -170,9 +169,6 @@ async function main() {
       p.log.info(tweetUrl);
     }
   }
-
-  const detectedAgents = await detectInstalledAgents();
-  displayAgentSuggestions(detectedAgents);
 
   p.outro("Share your recap!");
   process.exit(0);
