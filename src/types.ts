@@ -1,11 +1,28 @@
 // Types for OpenCode Wrapped
 
+export interface TokenCounts {
+  input: number;
+  output: number;
+  reasoning: number;
+  cache: {
+    read: number;
+    write: number;
+  };
+}
+
+export interface SessionModel {
+  id: string;
+  providerID: string;
+}
+
 export interface SessionData {
   id: string;
   version: string;
   projectID: string;
   directory: string;
   title: string;
+  parentID?: string;
+  model?: SessionModel;
   time: {
     created: number;
     updated: number;
@@ -15,6 +32,10 @@ export interface SessionData {
     deletions: number;
     files: number;
   };
+  // Session-level usage. Present in the v2 database; used only as a fallback
+  // when a session has no token-bearing messages.
+  cost?: number;
+  tokens?: TokenCounts;
 }
 
 export interface MessageData {
@@ -31,15 +52,7 @@ export interface MessageData {
   mode?: string;
   agent?: string;
   cost?: number;
-  tokens?: {
-    input: number;
-    output: number;
-    reasoning: number;
-    cache: {
-      read: number;
-      write: number;
-    };
-  };
+  tokens?: TokenCounts;
   finish?: string;
 }
 
@@ -53,6 +66,61 @@ export interface ProjectData {
     updated: number;
     initialized?: number;
   };
+}
+
+// --- Storage discovery / diagnostics ---
+
+export type StorageFormat = "sqlite-v2" | "sqlite-v1" | "files-v1";
+
+export type CheckedPathStatus =
+  | "found"
+  | "missing"
+  | "unreadable"
+  | "invalid"
+  | "skipped";
+
+export interface CheckedPath {
+  path: string;
+  status: CheckedPathStatus;
+  detail?: string;
+}
+
+export type AggregationSource = "message" | "mixed" | "session-fallback";
+
+export interface StorageCounts {
+  sessions: number;
+  messages: number;
+  projects: number;
+  ignoredEvents: number;
+}
+
+export interface StorageDiagnostics {
+  found: boolean;
+  formats: StorageFormat[];
+  dataDir: string | null;
+  database: string | null;
+  legacyStorage: string | null;
+  checked: CheckedPath[];
+  counts: StorageCounts;
+  aggregation: AggregationSource;
+  notes: string[];
+  reason?: "not-found" | "unsupported-format" | "unreadable" | "empty";
+}
+
+/** Raw, normalized data read from a single storage source. */
+export interface RawStore {
+  sessions: SessionData[];
+  messages: MessageData[];
+  projects: ProjectData[];
+  ignoredEvents: number;
+  notes: string[];
+}
+
+export interface CollectedData {
+  sessions: SessionData[];
+  messages: MessageData[];
+  projects: ProjectData[];
+  diagnostics: StorageDiagnostics;
 }
 
 export interface ModelStats {
@@ -72,6 +140,9 @@ export interface ProviderStats {
 
 export interface OpenCodeStats {
   year: number;
+
+  // Storage discovery details (not rendered in the wrapped image)
+  diagnostics: StorageDiagnostics;
 
   // Time-based
   firstSessionDate: Date;
